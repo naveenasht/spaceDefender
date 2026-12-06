@@ -1,5 +1,7 @@
 # Space Attacker
 
+**3D version (default, `index.html`)** — written in plain JavaScript with [three.js](https://threejs.org/) (`src/three/game3d.js`): same ships, lasers, sectors, power-ups, coins and saves as below, but rendered in 3D with a tilted chase camera, bloom and particle explosions. The original 2D Phaser version still lives at `classic.html`.
+
 A browser-based top-down space shooter built with [Phaser](https://phaser.io/) 4 + TypeScript + Vite. No external art/audio assets — every sprite is generated procedurally at boot time.
 
 ## Controls

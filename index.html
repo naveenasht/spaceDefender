@@ -2,27 +2,116 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Space Attacker</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Space Attacker 3D</title>
     <style>
-      html, body {
-        margin: 0;
-        padding: 0;
-        background: #000;
-        overflow: hidden;
-        height: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-family: 'Courier New', monospace;
-      }
-      #app {
-        line-height: 0;
-      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: #05070d; overflow: hidden; font-family: 'Courier New', monospace; color: #c9d6e3; user-select: none; touch-action: none; }
+      canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 16px; overflow-y: auto; }
+      .screen.on { display: flex; }
+      h1 { margin: 0 0 6px; font-size: clamp(30px, 6vw, 56px); color: #7cf7ff; letter-spacing: 4px; text-shadow: 0 0 18px #4dc9ff; }
+      h2 { margin: 0 0 10px; color: #7cf7ff; letter-spacing: 3px; }
+      h3 { margin: 14px 0 6px; font-size: 13px; color: #9fb3c8; letter-spacing: 3px; }
+      p { margin: 4px 0; line-height: 1.5; }
+      .dim { color: #9fb3c8; font-size: 13px; }
+      .gold { color: #ffcf5c; }
+      button { font: inherit; color: #c9d6e3; background: #0b1626cc; border: 2px solid #2f4b6b; padding: 10px 26px; margin: 6px; cursor: pointer; letter-spacing: 2px; border-radius: 4px; }
+      button:hover { border-color: #7cf7ff; color: #fff; }
+      button.primary { background: #0f3a45cc; border-color: #7cf7ff; color: #7cf7ff; font-size: 20px; padding: 12px 44px; }
+      .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+      .card { width: 168px; padding: 8px 10px; background: #0b1626cc; border: 2px solid #2f4b6b; border-radius: 4px; cursor: pointer; font-size: 12px; }
+      .card b { display: block; font-size: 14px; margin-bottom: 2px; }
+      .card.sel { border-color: var(--c, #7cf7ff); box-shadow: 0 0 14px var(--c, #7cf7ff); }
+      .card.locked { opacity: .7; }
+      .card.shake { animation: shake .25s; }
+      @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+      .bar { height: 5px; background: #16263a; margin-top: 3px; }
+      .bar i { display: block; height: 100%; background: var(--c, #7cf7ff); }
+      #hud { position: fixed; inset: 0; pointer-events: none; display: none; }
+      #hud.on { display: block; }
+      #hud > * { position: absolute; }
+      #ammo { left: 16px; top: 12px; font-size: 18px; color: #7cf7ff; }
+      #score { right: 70px; top: 12px; font-size: 18px; color: #ffcf5c; }
+      #buffs { left: 16px; top: 38px; font-size: 13px; line-height: 1.5; }
+      #top { left: 50%; top: 10px; transform: translateX(-50%); width: min(260px, 40vw); text-align: center; font-size: 11px; color: #9fb3c8; }
+      .meter { height: 14px; border: 2px solid #2f4b6b; background: #0b1626cc; margin: 3px 0 8px; }
+      .meter i { display: block; height: 100%; width: 100%; background: #4dffa0; transition: width .15s; }
+      #slots { left: 50%; bottom: 14px; transform: translateX(-50%); text-align: center; font-size: 12px; color: #9fb3c8; }
+      #slots div { display: flex; gap: 8px; justify-content: center; margin-top: 4px; }
+      #slots span { width: 36px; height: 36px; border: 2px solid #2f4b6b; background: #0b1626cc; font-size: 20px; line-height: 32px; }
+      #mute, #pausebtn, #usebtn { pointer-events: auto; background: #0b1626cc; border: 2px solid #2f4b6b; border-radius: 50%; width: 38px; height: 38px; padding: 0; font-size: 18px; margin: 0; text-align: center; line-height: 34px; cursor: pointer; }
+      #mute { right: 16px; top: 8px; }
+      #pausebtn { right: 16px; top: 54px; display: none; }
+      #usebtn { right: 16px; bottom: 120px; width: 54px; height: 54px; display: none; line-height: 50px; font-size: 26px; }
+      #hud.touch #pausebtn, #hud.touch #usebtn { display: block; }
+      .stick { position: fixed; bottom: 0; width: 50%; height: 55%; display: none; touch-action: none; z-index: 5; }
+      .stick.on { display: block; }
+      #stickL { left: 0; } #stickR { right: 0; }
+      .knob { position: fixed; width: 100px; height: 100px; margin: -50px 0 0 -50px; border: 2px solid #7cf7ff66; border-radius: 50%; display: none; pointer-events: none; z-index: 6; }
+      .knob i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: #7cf7ff55; }
+      #banner { position: fixed; left: 0; right: 0; top: 22%; text-align: center; font-size: 22px; color: #ffcf5c; pointer-events: none; text-shadow: 0 0 12px #ffcf5c; }
+      #coins { position: fixed; left: 16px; top: 12px; color: #ffcf5c; display: none; }
     </style>
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <canvas id="view"></canvas>
+
+    <div id="menu" class="screen on">
+      <h1>SPACE ATTACKER</h1>
+      <p style="color:#ffcf5c;letter-spacing:8px;margin-bottom:22px">3 D</p>
+      <button class="primary" id="play">PLAY</button>
+      <p class="dim" style="margin-top:18px">MOVE WASD / Arrows &nbsp;·&nbsp; AIM Mouse &nbsp;·&nbsp; FIRE Click / Space<br />POWER-UP F &nbsp;·&nbsp; PAUSE P / Esc &nbsp;·&nbsp; touch: dual sticks</p>
+      <p class="dim">Collect ammo, shields, bombs &amp; random items. Survive the sector timer to clear it.</p>
+      <p class="dim" id="bestline"></p>
+      <p class="dim"><a href="classic.html" style="color:#9fb3c8">Play the classic 2D version</a></p>
+    </div>
+
+    <div id="hangar" class="screen">
+      <h2>HANGAR</h2>
+      <p class="gold" id="hcoins"></p>
+      <h3>SHIP</h3><div class="row" id="ships"></div>
+      <h3>WEAPON</h3><div class="row" id="lasers"></div>
+      <h3>SECTOR</h3><div class="row" id="levels"></div>
+      <p style="margin-top:14px">
+        <button id="back">← MENU</button>
+        <button class="primary" id="launch">LAUNCH</button>
+      </p>
+      <p class="dim">Locked items: click to spend coins and unlock permanently.</p>
+    </div>
+
+    <div id="hud">
+      <div id="ammo"></div>
+      <div id="score"></div>
+      <div id="buffs"></div>
+      <div id="top">HULL<div class="meter"><i id="hull"></i></div><span id="clear"></span><div class="meter" style="height:10px"><i id="surv" style="width:0;background:#4de8ff"></i></div></div>
+      <div id="slots">POWER-UPS [F]<div id="slotrow"></div></div>
+      <button id="mute">🔊</button>
+      <button id="pausebtn">❚❚</button>
+      <button id="usebtn">⚡</button>
+    </div>
+    <div id="stickL" class="stick"></div><div id="stickR" class="stick"></div>
+    <div id="knobL" class="knob"><i></i></div><div id="knobR" class="knob"><i></i></div>
+    <div id="banner"></div>
+
+    <div id="pause" class="screen">
+      <h2>PAUSED</h2>
+      <button class="primary" id="resume">RESUME</button>
+      <button id="quit">QUIT TO MENU</button>
+    </div>
+
+    <div id="over" class="screen">
+      <h1 id="otitle"></h1>
+      <p id="oscore" class="gold" style="font-size:22px"></p>
+      <p id="obest" class="dim"></p>
+      <p id="ocoins" class="gold"></p>
+      <p style="margin-top:14px">
+        <button class="primary" id="retry">RETRY</button>
+        <button id="tohangar">CHANGE LOADOUT</button>
+        <button id="tomenu">MENU</button>
+      </p>
+    </div>
+
+    <script type="module" src="/src/three/game3d.js"></script>
   </body>
 </html>
