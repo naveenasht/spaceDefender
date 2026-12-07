@@ -436,17 +436,73 @@ window.addEventListener("keydown", (e) => {
   else if (e.code === "KeyT") { S.assist = !S.assist; S.pitchHold = attitude.pitch; }
   else if (e.code === "Enter") S.throttle = 1;
   else if (e.code === "KeyR") reset();
+  else if (e.code === "KeyN") setMobile(!mobile);
   else if (e.code === "KeyH") $("help").classList.toggle("off");
   else if (e.code === "KeyM") audio.toggle();
   else if (e.code === "KeyP") paused = !paused;
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => { keys.clear(); if (started) paused = true; });
-$("overlay").addEventListener("click", () => { $("overlay").classList.add("off"); started = true; paused = false; audio.start(); canvas.focus(); });
+$("overlay").addEventListener("pointerdown", () => { $("overlay").classList.add("off"); document.body.classList.add("playing"); started = true; paused = false; audio.start(); canvas.focus(); });
 const down = (...c) => c.some((k) => keys.has(k));
+// ---------- mobile / touch controls ----------
+const touch = { active: false, x: 0, y: 0 };
+let mobile = false;
+function setMobile(on) { mobile = on; document.body.classList.toggle("mobile", on); resize(); }
+if (window.matchMedia("(pointer: coarse)").matches || /[?&]mobile/.test(location.search)) setMobile(true);
+window.addEventListener("touchstart", () => { if (!mobile) setMobile(true); }, { once: true, passive: true });
+(function initTouch() {
+  const zone = $("stickzone"), base = $("stickbase"), knob = $("stickknob"), RADIUS = 60;
+  let id = null, ox = 0, oy = 0;
+  const place = (el, x, y) => { el.style.left = x + "px"; el.style.top = y + "px"; };
+  zone.addEventListener("pointerdown", (e) => {
+    if (id !== null) return; id = e.pointerId; zone.setPointerCapture(id); audio.start();
+    ox = e.clientX; oy = e.clientY; touch.active = true; touch.x = touch.y = 0;
+    place(base, ox, oy); place(knob, ox, oy); base.style.display = knob.style.display = "block"; $("stickhint").style.display = "none";
+  });
+  zone.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id) return;
+    let dx = (e.clientX - ox) / RADIUS, dy = (e.clientY - oy) / RADIUS; const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; }
+    touch.x = dx; touch.y = dy; place(knob, ox + dx * RADIUS, oy + dy * RADIUS);
+  });
+  const end = (e) => { if (e.pointerId !== id) return; id = null; touch.active = false; touch.x = touch.y = 0; base.style.display = knob.style.display = "none"; };
+  zone.addEventListener("pointerup", end); zone.addEventListener("pointercancel", end);
+
+  const wrap = $("thrwrap");
+  const setThr = (e) => { const r = wrap.getBoundingClientRect(); S.throttle = clamp(1 - (e.clientY - r.top) / r.height, 0, 1); };
+  let tid = null;
+  wrap.addEventListener("pointerdown", (e) => { tid = e.pointerId; wrap.setPointerCapture(tid); audio.start(); setThr(e); });
+  wrap.addEventListener("pointermove", (e) => { if (e.pointerId === tid) setThr(e); });
+  wrap.addEventListener("pointerup", () => { tid = null; }); wrap.addEventListener("pointercancel", () => { tid = null; });
+
+  const tap = (id2, fn) => $(id2).addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); audio.start(); fn(); });
+  tap("bTake", () => { S.throttle = 1; });
+  tap("bPause", () => { paused = !paused; });
+  tap("bCam", () => { view = view === "chase" ? "cockpit" : "chase"; });
+  tap("bMode", () => { S.assist = !S.assist; S.pitchHold = attitude.pitch; });
+  tap("bGear", () => { if (!S.crashed && !S.onGround && !S.assist) S.gear = !S.gear; });
+  tap("bFlaps", () => { S.flaps = !S.flaps; });
+  tap("bRestart", () => reset());
+})();
+function updateTouchUi() {
+  if (!mobile) return;
+  $("thrfill").style.height = S.throttle * 100 + "%";
+  $("thrlabel").textContent = "THR " + Math.round(S.throttle * 100);
+  $("bMode").textContent = S.assist ? "EASY" : "MANUAL";
+  $("bGear").style.display = $("bFlaps").style.display = S.assist ? "none" : "block";
+  $("bRestart").style.display = S.crashed ? "block" : "none";
+  $("bTake").style.display = S.onGround && S.throttle < 0.9 ? "block" : "none";
+  $("bPause").textContent = paused ? "▶" : "❚❚";
+}
 function readInput(dt) {
-  const up = (down("KeyS", "ArrowDown") ? 1 : 0) - (down("KeyW", "ArrowUp") ? 1 : 0);
-  const tgtPitch = inverted ? -up : up, tgtRoll = (down("KeyD", "ArrowRight") ? 1 : 0) - (down("KeyA", "ArrowLeft") ? 1 : 0), tgtYaw = (down("KeyE") ? 1 : 0) - (down("KeyQ") ? 1 : 0);
+  let up = (down("KeyS", "ArrowDown") ? 1 : 0) - (down("KeyW", "ArrowUp") ? 1 : 0);
+  let tgtPitch = inverted ? -up : up, tgtRoll = (down("KeyD", "ArrowRight") ? 1 : 0) - (down("KeyA", "ArrowLeft") ? 1 : 0), tgtYaw = (down("KeyE") ? 1 : 0) - (down("KeyQ") ? 1 : 0);
+  if (touch.active) {
+    const dz = (v) => (Math.abs(v) < 0.08 ? 0 : v);
+    tgtRoll = clamp(tgtRoll + dz(touch.x), -1, 1);
+    tgtPitch = clamp(tgtPitch + (inverted ? 1 : -1) * dz(touch.y), -1, 1);
+  }
   const r = (cur, tgt, rate) => cur + clamp(tgt - cur, -rate * dt, rate * dt);
   S.pitch = r(S.pitch, tgtPitch, tgtPitch ? 3 : 5); S.roll = r(S.roll, tgtRoll, tgtRoll ? 4 : 6); S.yaw = r(S.yaw, tgtYaw, tgtYaw ? 3 : 5);
   if (down("ShiftLeft", "ShiftRight", "PageUp")) S.throttle = clamp(S.throttle + 0.5 * dt, 0, 1);
@@ -509,10 +565,10 @@ function updateHud(dt) {
   $("spd").textContent = Math.round(spd * KT); $("alt").textContent = Math.round(S.pos.y * FT); $("agl").textContent = Math.max(0, Math.round((agl - 1.25) * FT));
   $("vs").textContent = Math.round(S.vel.y * FT * 60); $("hdg").textContent = String(Math.round(((attitude.heading * 57.2958) + 360) % 360)).padStart(3, "0");
   $("thr").textContent = Math.round(S.throttle * 100); $("thrbar").style.width = S.throttle * 100 + "%";
-  $("status").textContent = `${S.assist ? "EASY MODE" : "MANUAL"} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
+  $("status").textContent = `${S.assist ? (mobile ? "EASY" : "EASY MODE") : "MANUAL"} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
   let warn = "";
   if (!S.crashed) {
-    if (S.onGround && S.time < 8 && S.throttle < 0.5) warn = "PRESS ENTER TO TAKE OFF";
+    if (S.onGround && S.time < 8 && S.throttle < 0.5) warn = mobile ? "TAP TAKE OFF" : "PRESS ENTER TO TAKE OFF";
     else if (S.stall) warn = "STALL";
     else if (!S.onGround && agl < 160 && S.vel.y < -7 && spd > 20) warn = "PULL UP";
     else if (!S.onGround && !S.gear && agl < 90 && spd < 60 && S.throttle < 0.6) warn = "GEAR!";
@@ -564,8 +620,8 @@ function frame() {
   }
   updateChunks(S.pos.x, S.pos.z, 2);
   audio.update(S.throttle, S.vel.length(), S.stall, S.crashed);
-  drawHorizon(); updateHud(dt);
+  drawHorizon(); updateHud(dt); updateTouchUi();
   renderer.render(scene, camera);
 }
 frame();
-window.__sim = { S, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };
+window.__sim = { S, get paused() { return paused; }, get started() { return started; }, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };
