@@ -57,7 +57,8 @@ function resize() {
 window.addEventListener("resize", resize); resize();
 
 const SUN = new THREE.Vector3(0.5, 0.55, -0.67).normalize();
-scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x6a7a5a, 1.1));
+const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x6a7a5a, 1.1);
+scene.add(hemi);
 const sunLight = new THREE.DirectionalLight(0xfff0d8, 2.4);
 sunLight.position.copy(SUN);
 scene.add(sunLight);
@@ -66,11 +67,11 @@ const sky = new THREE.Mesh(
   new THREE.SphereGeometry(7000, 32, 16),
   new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x2a6fd6) }, hor: { value: HORIZON }, sunDir: { value: SUN } },
+    uniforms: { top: { value: new THREE.Color(0x2a6fd6) }, hor: { value: HORIZON }, sunDir: { value: SUN }, sunAmt: { value: 1 }, flash: { value: 0 } },
     vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
-    fragmentShader: `varying vec3 vP; uniform vec3 top, hor, sunDir;
+    fragmentShader: `varying vec3 vP; uniform vec3 top, hor, sunDir; uniform float sunAmt, flash;
       void main(){ float h = clamp(vP.y, 0.0, 1.0); vec3 c = mix(hor, top, pow(h, 0.55));
-        float s = max(dot(normalize(vP), sunDir), 0.0); c += vec3(1.0,0.9,0.7)*(pow(s,700.0)*4.0 + pow(s,10.0)*0.22);
+        float s = max(dot(normalize(vP), sunDir), 0.0); c += vec3(1.0,0.9,0.7)*(pow(s,700.0)*4.0 + pow(s,10.0)*0.22)*sunAmt; c += vec3(0.75,0.8,1.0)*flash;
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -354,12 +355,91 @@ function updateParticles(dt) {
   pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
 }
 
+// ---------- weather ----------
+const WEATHER = {
+  clear: { name: "CLEAR", fog: [900, 5200], fogC: 0xbfd9f2, top: 0x2a6fd6, sun: 2.4, hemi: 1.1, rain: 0, wind: 3, turb: 0, cloudC: 0xffffff, cloudO: 0.9 },
+  cloudy: { name: "CLOUDY", fog: [700, 4200], fogC: 0xb4bcc8, top: 0x6d7f99, sun: 1.0, hemi: 1.0, rain: 0, wind: 6, turb: 0.2, cloudC: 0xd2d6de, cloudO: 1 },
+  rain: { name: "RAIN", fog: [350, 2400], fogC: 0x8a95a3, top: 0x4a5666, sun: 0.45, hemi: 0.9, rain: 0.6, wind: 8, turb: 0.45, cloudC: 0x9ba3af, cloudO: 1 },
+  fog: { name: "FOG", fog: [30, 800], fogC: 0xc9cfd6, top: 0x9aa6b4, sun: 0.6, hemi: 1.0, rain: 0, wind: 2, turb: 0.1, cloudC: 0xdfe3e8, cloudO: 0.8 },
+  storm: { name: "STORM", fog: [200, 1700], fogC: 0x4a525e, top: 0x20262e, sun: 0.2, hemi: 0.55, rain: 1, wind: 13, turb: 1, cloudC: 0x626a76, cloudO: 1, lightning: true },
+};
+let wxId = "clear";
+try { const sv = localStorage.getItem("flightsim.weather"); if (sv && WEATHER[sv]) wxId = sv; } catch { /* ignore */ }
+const W = { fogN: 900, fogF: 5200, fogC: new THREE.Color(0xbfd9f2), top: new THREE.Color(0x2a6fd6), sun: 2.4, hemi: 1.1, rain: 0, wind: 3, turb: 0, cloudC: new THREE.Color(0xffffff), cloudO: 0.9 };
+const WIND = new THREE.Vector3(), GUST = new THREE.Vector3(), TN = [0, 0, 0], tgtC = new THREE.Color();
+let wxTime = 0, wxInstant = true;
+function setWeather(id) {
+  wxId = id; wxInstant = false;
+  try { localStorage.setItem("flightsim.weather", id); } catch { /* ignore */ }
+  if (typeof refreshWeatherMenu === "function") refreshWeatherMenu();
+}
+const cycleWeather = () => { const ids = Object.keys(WEATHER); setWeather(ids[(ids.indexOf(wxId) + 1) % ids.length]); };
+
+// rain streaks
+const RAIN_N = 2600, RB = 48, RH = 40;
+const rPos = new Float32Array(RAIN_N * 6), rOff = new Float32Array(RAIN_N * 3);
+for (let i = 0; i < RAIN_N; i++) { rOff[i * 3] = (Math.random() * 2 - 1) * RB; rOff[i * 3 + 1] = (Math.random() * 2 - 1) * RH; rOff[i * 3 + 2] = (Math.random() * 2 - 1) * RB; }
+const rGeo = new THREE.BufferGeometry(); rGeo.setAttribute("position", new THREE.BufferAttribute(rPos, 3));
+const rain = new THREE.LineSegments(rGeo, new THREE.LineBasicMaterial({ color: 0xc4d2e6, transparent: true, opacity: 0.32, fog: false, depthWrite: false }));
+rain.frustumCulled = false; rain.visible = false; scene.add(rain);
+// lightning bolt
+const boltGeo = new THREE.BufferGeometry(), boltPos = new Float32Array(16 * 3); boltGeo.setAttribute("position", new THREE.BufferAttribute(boltPos, 3));
+const bolt = new THREE.Line(boltGeo, new THREE.LineBasicMaterial({ color: 0xe6eeff, fog: false })); bolt.frustumCulled = false; bolt.visible = false; scene.add(bolt);
+let flashV = 0, nextStrike = 4, boltT = 0;
+const camDir = new THREE.Vector3();
+function strike() {
+  camera.getWorldDirection(camDir);
+  const a = Math.atan2(camDir.x, camDir.z) + (Math.random() - 0.5) * 1.8, d = 1200 + Math.random() * 2200, bx = camera.position.x + Math.sin(a) * d, bz = camera.position.z + Math.cos(a) * d;
+  for (let i = 0; i < 16; i++) { boltPos[i * 3] = bx + (i ? (Math.random() - 0.5) * 90 : 0); boltPos[i * 3 + 1] = 1500 * (1 - i / 15); boltPos[i * 3 + 2] = bz + (i ? (Math.random() - 0.5) * 90 : 0); }
+  boltGeo.attributes.position.needsUpdate = true; bolt.visible = true; boltT = 0.15; flashV = 1;
+  const delay = Math.min(d / 343, 6); setTimeout(() => audio.thunder(), delay * 1000);
+}
+function updateWeather(dt) {
+  const T = WEATHER[wxId], k = wxInstant ? 1 : 1 - Math.exp(-dt * 1.2);
+  wxInstant = false; wxTime += dt;
+  W.fogN = lerp(W.fogN, T.fog[0], k); W.fogF = lerp(W.fogF, T.fog[1], k);
+  W.fogC.lerp(tgtC.set(T.fogC), k); W.top.lerp(tgtC.set(T.top), k); W.cloudC.lerp(tgtC.set(T.cloudC), k);
+  W.sun = lerp(W.sun, T.sun, k); W.hemi = lerp(W.hemi, T.hemi, k); W.rain = lerp(W.rain, T.rain, k);
+  W.wind = lerp(W.wind, T.wind, k); W.turb = lerp(W.turb, T.turb, k); W.cloudO = lerp(W.cloudO, T.cloudO, k);
+  scene.fog.near = W.fogN; scene.fog.far = W.fogF; scene.fog.color.copy(W.fogC); HORIZON.copy(W.fogC); sky.material.uniforms.top.value.copy(W.top);
+  const wl = Math.max(0, flashV);
+  sunLight.intensity = W.sun + wl * 2; hemi.intensity = W.hemi + wl * 3; sky.material.uniforms.sunAmt.value = clamp(W.sun / 2.4, 0, 1); sky.material.uniforms.flash.value = wl * 0.8;
+  cloudMat.color.copy(W.cloudC); cloudMat.opacity = W.cloudO;
+  // wind (mostly a headwind down the runway) + gusts
+  WIND.set(0.4, 0, 0.9).normalize().multiplyScalar(W.wind);
+  const t = wxTime;
+  TN[0] = Math.sin(t * 0.9) * 0.5 + Math.sin(t * 2.3 + 1.7) * 0.3 + Math.sin(t * 5.1 + 0.4) * 0.2;
+  TN[1] = Math.sin(t * 1.1 + 2.1) * 0.5 + Math.sin(t * 2.9 + 0.3) * 0.3 + Math.sin(t * 4.7 + 1.1) * 0.2;
+  TN[2] = Math.sin(t * 0.7 + 4.0) * 0.5 + Math.sin(t * 2.0 + 2.2) * 0.3 + Math.sin(t * 6.1 + 0.8) * 0.2;
+  GUST.set(TN[0] * W.turb * 5, TN[2] * W.turb * 7, TN[1] * W.turb * 5);
+  // lightning
+  if (T.lightning) { nextStrike -= dt; if (nextStrike <= 0) { nextStrike = 4 + Math.random() * 9; if (started && !paused) strike(); } }
+  flashV = Math.max(0, flashV - dt * 5); if (bolt.visible) { boltT -= dt; if (boltT <= 0) bolt.visible = false; }
+  // rain
+  const amt = W.rain; rain.visible = amt > 0.02;
+  if (rain.visible) {
+    const n = Math.floor(RAIN_N * amt), cp = camera.position;
+    rGeo.setDrawRange(0, n * 2); rain.material.opacity = 0.18 + amt * 0.2;
+    const fall = 17, wx = WIND.x * 0.6, wz = WIND.z * 0.6;
+    for (let i = 0; i < n; i++) {
+      const j = i * 3;
+      rOff[j] += (wx - S.vel.x) * dt; rOff[j + 1] += (-fall - S.vel.y) * dt; rOff[j + 2] += (wz - S.vel.z) * dt;
+      for (let a = 0; a < 3; a++) { const h = a === 1 ? RH : RB; if (rOff[j + a] > h) rOff[j + a] -= 2 * h; else if (rOff[j + a] < -h) rOff[j + a] += 2 * h; }
+      const rvx = wx - S.vel.x, rvy = -fall - S.vel.y, rvz = wz - S.vel.z, len = Math.min(3.5, Math.hypot(rvx, rvy, rvz) * 0.03), l = Math.hypot(rvx, rvy, rvz) || 1;
+      const x = cp.x + rOff[j], y = cp.y + rOff[j + 1], z = cp.z + rOff[j + 2], q = i * 6;
+      rPos[q] = x; rPos[q + 1] = y; rPos[q + 2] = z; rPos[q + 3] = x - (rvx / l) * len; rPos[q + 4] = y - (rvy / l) * len; rPos[q + 5] = z - (rvz / l) * len;
+    }
+    rGeo.attributes.position.needsUpdate = true;
+  }
+  audio.setWeather(W.rain, W.wind);
+}
+
 // ---------- flight model ----------
 const G = 9.81;
 const S = {
   pos: new THREE.Vector3(), vel: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(),
   throttle: 0, pitch: 0, roll: 0, yaw: 0, gear: true, flaps: false, brake: false,
-  onGround: true, crashed: false, time: 0, stall: false, touchdownNote: "", assist: true, pitchHold: 0, agl: 0,
+  air: 0, onGround: true, crashed: false, time: 0, stall: false, touchdownNote: "", assist: true, pitchHold: 0, agl: 0,
 };
 const camQ = new THREE.Quaternion(), camPos = new THREE.Vector3();
 function reset() {
@@ -374,7 +454,7 @@ const keys = new Set();
 let paused = false, inverted = false, view = "chase", started = false;
 const F = new THREE.Vector3(), U = new THREE.Vector3(), R = new THREE.Vector3(), vb = new THREE.Vector3(), vd = new THREE.Vector3(),
   LD = new THREE.Vector3(), force = new THREE.Vector3(), qInv = new THREE.Quaternion(), dq = new THREE.Quaternion(), tmp = new THREE.Vector3(),
-  nrm = new THREE.Vector3(), wp = new THREE.Vector3(), tw = new THREE.Vector3();
+  nrm = new THREE.Vector3(), wp = new THREE.Vector3(), tw = new THREE.Vector3(), vr = new THREE.Vector3();
 let attitude = { pitch: 0, bank: 0, heading: 0 };
 
 function crash(why) {
@@ -395,9 +475,10 @@ function liftCoef(adeg, flaps) {
 
 function physics(dt) {
   F.set(0, 0, -1).applyQuaternion(S.q); U.set(0, 1, 0).applyQuaternion(S.q); R.set(1, 0, 0).applyQuaternion(S.q);
-  qInv.copy(S.q).invert(); vb.copy(S.vel).applyQuaternion(qInv);
-  const v = S.vel.length(), rho = 1.225 * Math.exp(-Math.max(S.pos.y, 0) / 9000), dynQ = 0.5 * rho * v * v;
+  qInv.copy(S.q).invert(); vr.copy(S.vel).sub(WIND).sub(GUST); vb.copy(vr).applyQuaternion(qInv);
+  const v = vr.length(), rho = 1.225 * Math.exp(-Math.max(S.pos.y, 0) / 9000), dynQ = 0.5 * rho * v * v;
   const fwd = -vb.z, alpha = v > 3 && fwd > 0 ? Math.atan2(-vb.y, fwd) : 0, beta = v > 3 && fwd > 0 ? Math.atan2(vb.x, fwd) : 0;
+  S.air = v;
   const adeg = alpha * 57.2958, CL = liftCoef(adeg, S.flaps);
   const stallAng = PL.stallA - (S.flaps ? 2 : 0);
   S.stall = !S.onGround && adeg > stallAng;
@@ -406,7 +487,7 @@ function physics(dt) {
   // forces
   force.set(0, 0, 0);
   if (v > 0.5) {
-    vd.copy(S.vel).divideScalar(v);
+    vd.copy(vr).divideScalar(v);
     LD.copy(U).addScaledVector(vd, -U.dot(vd));
     if (LD.lengthSq() > 1e-6) { LD.normalize(); force.addScaledVector(LD, dynQ * PL.wing * CL); }
     force.addScaledVector(vd, -dynQ * PL.wing * CD);
@@ -425,6 +506,7 @@ function physics(dt) {
     ty += -beta * 1.3 * eff;                               // weathervane
     if (adeg > stallAng) tx -= (adeg - stallAng) * 0.05; // stall break
   }
+  if (!grounded && W.turb > 0.01) { const ge = Math.min(1, eff * 1.5); tx += TN[0] * W.turb * 0.14 * ge; tz += TN[1] * W.turb * 0.26 * ge; ty += TN[2] * W.turb * 0.06 * ge; }
   if (grounded) {
     const sinP = clamp(F.y, -1, 1), pitchA = Math.asin(sinP), bankR = Math.atan2(-R.y, U.y);
     tz = bankR * 4;
@@ -496,7 +578,7 @@ function physics(dt) {
     S.onGround = true;
     // friction & steering constraint
     const rw = onRunway(S.pos.x, S.pos.z);
-    const decel = (S.brake ? 6 : 0.5) + (rw ? 0 : 1.6);
+    const decel = (S.brake ? 6 * (1 - 0.35 * W.rain) : 0.5) + (rw ? 0 : 1.6);
     const hs = Math.hypot(S.vel.x, S.vel.z);
     if (hs > 0) { const ns = Math.max(0, hs - decel * dt); S.vel.x *= ns / hs; S.vel.z *= ns / hs; }
     const lat = S.vel.dot(R); S.vel.addScaledVector(R, -lat * Math.min(1, dt * 8));
@@ -523,8 +605,12 @@ function refreshPlaneMenu() {
   box.innerHTML = Object.entries(PLANES).map(([id, p]) => `<div class="pcard${id === planeId ? " sel" : ""}" data-p="${id}"><b>${p.name}</b><small>${p.tag}</small>
     ${["SPEED", "AGILITY", "EASE"].map((l, i) => `<div class="stat"><span>${l}</span><i style="width:${p.stats[i] * 20}%"></i></div>`).join("")}</div>`).join("");
 }
+function refreshWeatherMenu() {
+  const box = $("weather"); if (!box) return;
+  box.innerHTML = Object.entries(WEATHER).map(([id, w]) => `<div class="wchip${id === wxId ? " sel" : ""}" data-w="${id}">${w.name}</div>`).join("");
+}
 function refreshMenu() {
-  refreshPlaneMenu();
+  refreshPlaneMenu(); refreshWeatherMenu();
   for (const b of document.querySelectorAll("#menu button[data-m]")) {
     const best = getBest(b.dataset.m), el = b.querySelector(".best");
     if (el) el.textContent = best ? "best " + fmtT(best) : "";
@@ -635,6 +721,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.code === "KeyT") { S.assist = !S.assist; S.pitchHold = attitude.pitch; }
   else if (e.code === "Enter") S.throttle = 1;
   else if (e.code === "KeyR") reset();
+  else if (e.code === "KeyK") cycleWeather();
   else if (e.code === "KeyN") setMobile(!mobile);
   else if (e.code === "KeyH") $("help").classList.toggle("off");
   else if (e.code === "KeyM") audio.toggle();
@@ -642,7 +729,7 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => { keys.clear(); if (started) paused = true; });
-$("overlay").addEventListener("pointerdown", (e) => { const pc = e.target.closest(".pcard"); if (pc) { setPlane(pc.dataset.p); reset(); refreshPlaneMenu(); return; } const b = e.target.closest("button[data-m]"); if (b) startMission(b.dataset.m); });
+$("overlay").addEventListener("pointerdown", (e) => { const wc = e.target.closest(".wchip"); if (wc) { setWeather(wc.dataset.w); return; } const pc = e.target.closest(".pcard"); if (pc) { setPlane(pc.dataset.p); reset(); refreshPlaneMenu(); return; } const b = e.target.closest("button[data-m]"); if (b) startMission(b.dataset.m); });
 $("bRetry").addEventListener("pointerdown", () => reset());
 $("bMenu").addEventListener("pointerdown", showMenu);
 const down = (...c) => c.some((k) => keys.has(k));
@@ -681,6 +768,7 @@ window.addEventListener("touchstart", () => { if (!mobile) setMobile(true); }, {
   tap("bTake", () => { S.throttle = 1; });
   tap("bPause", () => { paused = !paused; });
   tap("bCam", () => { view = view === "chase" ? "cockpit" : "chase"; });
+  tap("bWx", () => cycleWeather());
   tap("bMode", () => { S.assist = !S.assist; S.pitchHold = attitude.pitch; });
   tap("bGear", () => { if (!S.crashed && !S.onGround && !S.assist) S.gear = !S.gear; });
   tap("bFlaps", () => { S.flaps = !S.flaps; });
@@ -725,8 +813,9 @@ const audio = {
       const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       const ns = ctx.createBufferSource(); ns.buffer = buf; ns.loop = true; const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 700; bp.Q.value = 0.4;
       const wg = ctx.createGain(); wg.gain.value = 0; ns.connect(bp); bp.connect(wg); wg.connect(master); ns.start();
+      const rs2 = ctx.createBufferSource(); rs2.buffer = buf; rs2.loop = true; const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 2500; const rg = ctx.createGain(); rg.gain.value = 0; rs2.connect(hp); hp.connect(rg); rg.connect(master); rs2.start(1.0);
       const horn = ctx.createOscillator(); horn.type = "square"; horn.frequency.value = 420; const hg = ctx.createGain(); hg.gain.value = 0; horn.connect(hg); hg.connect(master); horn.start();
-      this.nodes = { master, o1, o2, lp, eg, wg, hg, bp, buf };
+      this.nodes = { master, o1, o2, lp, eg, wg, hg, bp, buf, rg, wscale: 1 };
     } catch { this.ctx = null; }
   },
   beep(freq, dur, off = 0) {
@@ -735,6 +824,16 @@ const audio = {
   },
   ding(off = 0) { this.beep(880, 0.15, off); this.beep(1320, 0.3, off + 0.1); },
   miss() { this.beep(180, 0.35); },
+  setWeather(rain, wind) {
+    if (!this.nodes) return; const n = this.nodes, t = this.ctx.currentTime;
+    n.rg.gain.setTargetAtTime(this.muted ? 0 : rain * 0.22, t, 0.3); n.wscale = 1 + wind / 25;
+  },
+  thunder() {
+    if (!this.nodes || this.muted) return; const c = this.ctx, src = c.createBufferSource(), lp = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime;
+    src.buffer = this.nodes.buf; lp.type = "lowpass"; lp.frequency.setValueAtTime(400, t); lp.frequency.exponentialRampToValueAtTime(60, t + 3);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1.0, t + 0.1); g.gain.exponentialRampToValueAtTime(0.001, t + 3.5);
+    src.connect(lp); lp.connect(g); g.connect(this.nodes.master); src.start(t); src.stop(t + 3.6);
+  },
   toggle() { this.muted = !this.muted; if (this.nodes) this.nodes.master.gain.value = this.muted ? 0 : 0.6; },
   update(throttle, speed, stall, crashed, mul = 1) {
     if (!this.nodes) return; const n = this.nodes, t = this.ctx.currentTime;
@@ -742,7 +841,7 @@ const audio = {
     n.o1.frequency.setTargetAtTime(f, t, 0.1); n.o2.frequency.setTargetAtTime(f * 0.5, t, 0.1);
     n.lp.frequency.setTargetAtTime((350 + throttle * 900) * Math.min(mul, 1.6), t, 0.1);
     n.eg.gain.setTargetAtTime(crashed ? 0 : 0.035 + throttle * 0.07, t, 0.1);
-    n.wg.gain.setTargetAtTime(crashed ? 0 : clamp(speed / 260, 0, 0.35), t, 0.2); n.bp.frequency.setTargetAtTime(400 + speed * 8, t, 0.2);
+    n.wg.gain.setTargetAtTime(crashed ? 0 : clamp(speed / 260 * (n.wscale || 1), 0, 0.5), t, 0.2); n.bp.frequency.setTargetAtTime(400 + speed * 8, t, 0.2);
     n.hg.gain.setTargetAtTime(stall && !crashed && Math.floor(t * 6) % 2 === 0 ? 0.05 : 0, t, 0.01);
   },
   crash() {
@@ -767,12 +866,12 @@ function drawHorizon() {
 let hudT = 0;
 function updateHud(dt) {
   hudT += dt; if (hudT < 0.05) return; hudT = 0;
-  const spd = S.vel.length();
+  const spd = S.air || 0;
   const agl = S.pos.y - groundAt(S.pos.x, S.pos.z);
   $("spd").textContent = Math.round(spd * KT); $("alt").textContent = Math.round(S.pos.y * FT); $("agl").textContent = Math.max(0, Math.round((agl - 1.25 * PL.sz) * FT));
-  $("vs").textContent = Math.round(S.vel.y * FT * 60); $("hdg").textContent = String(Math.round(((attitude.heading * 57.2958) + 360) % 360)).padStart(3, "0");
+  $("vs").textContent = Math.round(S.vel.y * FT * 60); $("wnd").textContent = Math.round(W.wind * KT) + " kt"; $("hdg").textContent = String(Math.round(((attitude.heading * 57.2958) + 360) % 360)).padStart(3, "0");
   $("thr").textContent = Math.round(S.throttle * 100); $("thrbar").style.width = S.throttle * 100 + "%";
-  $("status").textContent = `${S.assist ? (mobile ? "EASY" : "EASY MODE") : "MANUAL"} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
+  $("status").textContent = `${S.assist ? (mobile ? "EASY" : "EASY MODE") : "MANUAL"} · ${WEATHER[wxId].name} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
   let warn = "";
   if (!S.crashed) {
     if (S.onGround && S.time < 8 && S.throttle < 0.5) warn = mobile ? "TAP TAKE OFF" : "PRESS ENTER TO TAKE OFF";
@@ -835,8 +934,8 @@ function frame() {
   }
   updateChunks(S.pos.x, S.pos.z, 2);
   audio.update(S.throttle, S.vel.length(), S.stall, S.crashed, PL.snd);
-  drawHorizon(); updateHud(dt); updateTouchUi(); updateMissionHud(); updateTarget();
+  updateWeather(dt); drawHorizon(); updateHud(dt); updateTouchUi(); updateMissionHud(); updateTarget();
   renderer.render(scene, camera);
 }
 frame();
-window.__sim = { PLANES, setPlane, get PL() { return PL; }, M, startMission, showMenu, S, get paused() { return paused; }, get started() { return started; }, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };
+window.__sim = { WEATHER, W, setWeather, get wxId() { return wxId; }, PLANES, setPlane, get PL() { return PL; }, M, startMission, showMenu, S, get paused() { return paused; }, get started() { return started; }, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };

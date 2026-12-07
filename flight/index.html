@@ -64,6 +64,10 @@
   .stat { display: flex; align-items: center; gap: 6px; height: 12px; font-size: 9px; color: #9fb3c8; } .stat span { width: 48px; } .stat { position: relative; } .stat i { height: 5px; background: #7cf7ff; display: block; }
   body.mobile .pcard { width: 140px; padding: 5px 7px; } body.mobile .pcard small { min-height: 0; font-size: 10px; margin-bottom: 2px; } body.mobile #planes { gap: 6px; }
   body.mobile #overlay h1 { font-size: 24px; margin: 0; } body.mobile #overlay h3 { margin: 6px 0 0 !important; font-size: 11px !important; }
+  #weather { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+  .wchip { padding: 6px 14px; border: 2px solid #2f4b6b; background: #0b1626cc; border-radius: 16px; font-size: 12px; letter-spacing: 2px; cursor: pointer; } .wchip.sel { border-color: #7cf7ff; color: #7cf7ff; box-shadow: 0 0 10px #7cf7ff77; }
+  body.mobile .wchip { padding: 3px 9px; font-size: 10px; } body.mobile #weather { margin-top: 4px; gap: 5px; }
+  #bWx { right: 210px; top: 10px; }
   #menu { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 14px; max-width: 760px; }
   #menu button { margin: 0; width: 220px; padding: 12px 10px; font-size: 16px; border-color: #7cf7ff; color: #7cf7ff; background: #0f3a45; }
   #menu button small { display: block; font-size: 11px; color: #c9d6e3; letter-spacing: 0; margin-top: 4px; }
@@ -80,6 +84,7 @@
     <div><b>ALT</b><span id="alt">0</span> ft</div>
     <div><b>AGL</b><span id="agl">0</span> ft</div>
     <div><b>V/S</b><span id="vs">0</span> fpm</div>
+    <div><b>WND</b><span id="wnd">0 kt</span></div>
     <div><b>HDG</b><span id="hdg">0</span>°</div>
     <div><b>THR</b><span id="thr">0</span>%</div><div class="thr"><i id="thrbar"></i></div>
     <div id="status"></div>
@@ -95,7 +100,7 @@
     <kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> nose down / up (release = hold)<br>
     <kbd>Shift</kbd>/<kbd>Ctrl</kbd> throttle up / down<br>
     Gear, brakes &amp; stall protection are automatic.<br>
-    <kbd>C</kbd> camera &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>R</kbd> restart<br>
+    <kbd>C</kbd> camera &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>K</kbd> weather<br>
     <kbd>T</kbd> manual mode (gear <kbd>G</kbd>, flaps <kbd>F</kbd>, rudder <kbd>Q</kbd>/<kbd>E</kbd>)<br>
     <kbd>M</kbd> mute &nbsp; <kbd>H</kbd> hide help
   </div>
@@ -108,6 +113,8 @@
   <p class="mobonly">Mobile: drag on the left to steer (up = climb, left/right = bank), slide the throttle on the right,<br>tap <b>TAKE OFF</b> to go. Landscape works best.</p>
   <h3 style="color:#9fb3c8;letter-spacing:3px;margin:12px 0 0">CHOOSE YOUR AIRCRAFT</h3>
   <div id="planes"></div>
+  <h3 style="color:#9fb3c8;letter-spacing:3px;margin:12px 0 0">WEATHER</h3>
+  <div id="weather"></div>
   <h3 style="color:#9fb3c8;letter-spacing:3px;margin:14px 0 0">CHOOSE A MISSION — fly through the rings, then land</h3>
   <div id="menu">
     <button data-m="valley">① VALLEY RUN<small>8 rings · easy<br><span class="best"></span></small></button>
@@ -123,7 +130,7 @@
   <div id="stickzone"></div><div id="stickbase"></div><div id="stickknob"></div><div id="stickhint">DRAG TO STEER<br>up = climb</div>
   <div id="thrwrap"><div id="thrtrack"><i id="thrfill"></i><div id="thrlabel">THR</div></div></div>
   <button id="bTake">TAKE OFF</button>
-  <button id="bPause">❚❚</button><button id="bCam">CAM</button><button id="bMode">EASY</button>
+  <button id="bPause">❚❚</button><button id="bCam">CAM</button><button id="bMode">EASY</button><button id="bWx">WX</button>
   <button id="bGear">GEAR</button><button id="bFlaps">FLAPS</button><button id="bRestart">RESTART</button>
 </div>
 <script type="module" src="./flight.js"></script>
