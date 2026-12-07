@@ -277,13 +277,13 @@ const MASS = 1100, WING = 16, TMAX = 4800, G = 9.81, GEAR_Y = -1.25;
 const S = {
   pos: new THREE.Vector3(), vel: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(),
   throttle: 0, pitch: 0, roll: 0, yaw: 0, gear: true, flaps: false, brake: false,
-  onGround: true, crashed: false, time: 0, stall: false, touchdownNote: "",
+  onGround: true, crashed: false, time: 0, stall: false, touchdownNote: "", assist: true, pitchHold: 0, agl: 0,
 };
 const camQ = new THREE.Quaternion(), camPos = new THREE.Vector3();
 function reset() {
   S.pos.set(0, AIRPORT_H + 1.5, RW_LEN / 2 - 60); S.vel.set(0, 0, 0); S.q.identity(); S.w.set(0, 0, 0);
   S.throttle = 0; S.pitch = S.roll = S.yaw = 0; S.gear = true; S.flaps = false; S.brake = true;
-  S.onGround = true; S.crashed = false; S.time = 0; S.stall = false; S.touchdownNote = "";
+  S.onGround = true; S.pitchHold = 0; S.crashed = false; S.time = 0; S.stall = false; S.touchdownNote = "";
   plane.visible = true; shadow.visible = true; pLife.fill(0); camQ.copy(S.q);
   $("msg").textContent = ""; $("warn").textContent = "";
 }
@@ -350,6 +350,29 @@ function physics(dt) {
     if (pitchA > 0.2 && tx > 0) tx = 0;
     ty = -(S.yaw || S.roll) * 0.7 * clamp(v / 6, 0, 1) * clamp(1.6 - v / 60, 0.3, 1);
   }
+  S.agl = S.pos.y - groundAt(S.pos.x, S.pos.z);
+  if (S.assist) {
+    const pA = Math.asin(clamp(F.y, -1, 1)), bR = Math.atan2(-R.y, U.y);
+    if (grounded) {
+      // auto-rotate at ~60 kt with the throttle up; pull back also rotates
+      S.pitchHold = pA;
+      if (S.throttle > 0.7 && v > 31 && S.pitch <= 0) tx = clamp((0.14 - pA) * 2.5, -0.5, 0.5);
+      else if (S.pitch > 0 && v > 24) tx = S.pitch * 0.7;
+      if (pA > 0.2 && tx > 0) tx = 0;
+    } else {
+      // roll command = bank angle; release = wings level
+      tz = clamp(-(S.roll * 0.6 - bR) * 2.4, -1.4, 1.4) * Math.max(eff, 0.3);
+      // pitch command moves a held pitch attitude
+      S.pitchHold = clamp(S.pitchHold + S.pitch * 0.45 * dt, -0.4, 0.45);
+      let tgt = S.pitchHold + 0.35 * (1 / Math.max(Math.cos(bR), 0.5) - 1);
+      if (adeg > 10) tgt -= (adeg - 10) * 0.03 + 0.05;                 // stall protection
+      if (S.agl < 18 && S.vel.y < -2) tgt += clamp((-S.vel.y - 2) * 0.05, 0, 0.18); // landing flare
+      tx = clamp((tgt - pA) * 2.6, -0.9, 0.9) * Math.max(eff, 0.3);
+      ty = -bR * 0.35 * eff;                                          // coordinated turn
+      if (S.agl > 40 && S.vel.y > 1) S.gear = false;                 // auto gear
+      if ((S.agl < 60 && S.vel.y < -1) || (S.agl < 100 && v < 40)) S.gear = true;
+    }
+  }
   const k = 1 - Math.exp(-dt * 6);
   S.w.x += (tx - S.w.x) * k; S.w.y += (ty - S.w.y) * k; S.w.z += (tz - S.w.z) * k;
   const ang = S.w.length() * dt;
@@ -381,8 +404,8 @@ function physics(dt) {
     const sink = -vn;
     const spd = Math.hypot(S.vel.x, S.vel.z);
     if (wet && spd > 6) { crash("ditched in the water"); return; }
-    if (sink > 6.5) { crash(`hard impact (${sink.toFixed(1)} m/s sink)`); return; }
-    if (Math.abs(bank) > 0.7) { crash("landed with a wing down"); return; }
+    if (sink > (S.assist ? 8.5 : 6.5)) { crash(`hard impact (${sink.toFixed(1)} m/s sink)`); return; }
+    if (Math.abs(bank) > (S.assist ? 0.9 : 0.7)) { crash("landed with a wing down"); return; }
     if (pitchA < -0.3 || pitchA > 0.5) { crash("bad landing attitude"); return; }
     if (nrm.y < 0.82 && spd > 12) { crash("hit sloping terrain"); return; }
     if (maxPen > 0) S.pos.y += maxPen;
@@ -406,10 +429,12 @@ window.addEventListener("keydown", (e) => {
   if (e.repeat) { keys.add(e.code); return; }
   keys.add(e.code); audio.start();
   if (e.code in THR_KEYS) S.throttle = THR_KEYS[e.code];
-  else if (e.code === "KeyG" && !S.crashed && !S.onGround) S.gear = !S.gear;
+  else if (e.code === "KeyG" && !S.crashed && !S.onGround && !S.assist) S.gear = !S.gear;
   else if (e.code === "KeyF") S.flaps = !S.flaps;
   else if (e.code === "KeyC") view = view === "chase" ? "cockpit" : "chase";
   else if (e.code === "KeyI") inverted = !inverted;
+  else if (e.code === "KeyT") { S.assist = !S.assist; S.pitchHold = attitude.pitch; }
+  else if (e.code === "Enter") S.throttle = 1;
   else if (e.code === "KeyR") reset();
   else if (e.code === "KeyH") $("help").classList.toggle("off");
   else if (e.code === "KeyM") audio.toggle();
@@ -426,7 +451,7 @@ function readInput(dt) {
   S.pitch = r(S.pitch, tgtPitch, tgtPitch ? 3 : 5); S.roll = r(S.roll, tgtRoll, tgtRoll ? 4 : 6); S.yaw = r(S.yaw, tgtYaw, tgtYaw ? 3 : 5);
   if (down("ShiftLeft", "ShiftRight", "PageUp")) S.throttle = clamp(S.throttle + 0.5 * dt, 0, 1);
   if (down("ControlLeft", "ControlRight", "PageDown")) S.throttle = clamp(S.throttle - 0.5 * dt, 0, 1);
-  S.brake = down("KeyB", "Space");
+  S.brake = down("KeyB", "Space") || (S.assist && S.onGround && S.throttle < 0.05);
 }
 
 // ---------- audio ----------
@@ -484,10 +509,11 @@ function updateHud(dt) {
   $("spd").textContent = Math.round(spd * KT); $("alt").textContent = Math.round(S.pos.y * FT); $("agl").textContent = Math.max(0, Math.round((agl - 1.25) * FT));
   $("vs").textContent = Math.round(S.vel.y * FT * 60); $("hdg").textContent = String(Math.round(((attitude.heading * 57.2958) + 360) % 360)).padStart(3, "0");
   $("thr").textContent = Math.round(S.throttle * 100); $("thrbar").style.width = S.throttle * 100 + "%";
-  $("status").textContent = `GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
+  $("status").textContent = `${S.assist ? "EASY MODE" : "MANUAL"} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
   let warn = "";
   if (!S.crashed) {
-    if (S.stall) warn = "STALL";
+    if (S.onGround && S.time < 8 && S.throttle < 0.5) warn = "PRESS ENTER TO TAKE OFF";
+    else if (S.stall) warn = "STALL";
     else if (!S.onGround && agl < 160 && S.vel.y < -7 && spd > 20) warn = "PULL UP";
     else if (!S.onGround && !S.gear && agl < 90 && spd < 60 && S.throttle < 0.6) warn = "GEAR!";
   }
