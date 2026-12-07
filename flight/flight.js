@@ -216,36 +216,108 @@ for (let i = 0; i < 110; i++) {
   scene.add(s); clouds.push(s);
 }
 
-// ---------- the plane ----------
+// ---------- the planes ----------
+const PLANES = {
+  trainer: { name: "TRAINER", tag: "Forgiving all-rounder", sz: 1, mass: 1100, wing: 16, tmax: 4800, v0: 125, cd0: 0.03, k: 0.065, cl0: 0.3, stallA: 15,
+    rate: [0.85, 1.4, 0.45], effV: 32, rotV: 31, manRotV: 24, resp: 6, maxBank: 0.6, snd: 1, burner: false,
+    half: 5.3, nose: 3.6, tail: [0, 0.6, 5.2], cockpit: [0, 0.85, -0.9], chase: [2.6, 11.5], rs: 1, rt: 1, rr: 1, parV: 42, stats: [3, 3, 5] },
+  stunt: { name: "STUNT BIPLANE", tag: "Tiny, twitchy, loves to roll", sz: 0.95, mass: 780, wing: 11, tmax: 5200, v0: 140, cd0: 0.035, k: 0.07, cl0: 0.15, stallA: 16,
+    rate: [1.3, 3.0, 0.7], effV: 28, rotV: 29, manRotV: 22, resp: 9, maxBank: 1.0, snd: 1.35, burner: false,
+    half: 4.3, nose: 3.4, tail: [0, 0.6, 4.6], cockpit: [0, 0.8, -0.4], chase: [2.4, 10], rs: 0.9, rt: 1.15, rr: 0.95, parV: 50, stats: [3, 5, 3] },
+  jet: { name: "JET FIGHTER", tag: "Very fast — needs space to turn", sz: 1.5, mass: 9000, wing: 28, tmax: 62000, v0: 520, cd0: 0.022, k: 0.09, cl0: 0.2, stallA: 14,
+    rate: [1.0, 3.4, 0.5], effV: 60, rotV: 66, manRotV: 55, resp: 8, maxBank: 0.95, snd: 2.4, burner: true,
+    half: 4.3, nose: 5.5, tail: [0, 0.8, 4.2], cockpit: [0, 0.75, -1.4], chase: [2.6, 11], rs: 3, rt: 0.45, rr: 1.8, parV: 130, stats: [5, 4, 2] },
+  airliner: { name: "TURBOPROP AIRLINER", tag: "Big, heavy and smooth", sz: 2.1, mass: 7000, wing: 40, tmax: 20000, v0: 200, cd0: 0.028, k: 0.06, cl0: 0.45, stallA: 15,
+    rate: [0.55, 0.9, 0.3], effV: 40, rotV: 44, manRotV: 38, resp: 3.5, maxBank: 0.45, snd: 0.8, burner: false,
+    half: 6, nose: 5.2, tail: [0, 0.9, 5.0], cockpit: [0, 0.9, -3.8], chase: [2.4, 10.5], rs: 1.6, rt: 0.6, rr: 1.6, parV: 55, stats: [2, 2, 4] },
+};
+let PL = PLANES.trainer, planeId = "trainer";
+try { const sv = localStorage.getItem("flightsim.plane"); if (sv && PLANES[sv]) { planeId = sv; PL = PLANES[sv]; } } catch { /* ignore */ }
 const plane = new THREE.Group();
-const body = new THREE.Group();
-plane.add(body);
-const mWhite = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.45, metalness: 0.2 });
-const mRed = new THREE.MeshStandardMaterial({ color: 0xd9352b, roughness: 0.5, metalness: 0.2 });
-const mDark = new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.7 });
+scene.add(plane);
+const mat3 = (color, rough = 0.45, metal = 0.2) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+const mWhite = mat3(0xf4f4f0), mRed = mat3(0xd9352b, 0.5), mDark = mat3(0x222428, 0.7, 0), mYellow = mat3(0xffc21a), mGrey = mat3(0x8c95a3, 0.35, 0.5), mBlue = mat3(0x1f5fbf);
 const mGlass = new THREE.MeshStandardMaterial({ color: 0x77c4ee, roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.75 });
 function add(parent, geo, mat, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; }
-const fus = add(body, new THREE.CapsuleGeometry(0.75, 5.2, 6, 14).rotateX(Math.PI / 2), mWhite, 0, 0, 0.2);
-fus.scale.set(1, 0.95, 1);
-add(body, new THREE.CylinderGeometry(0.05, 0.62, 2.8, 12).rotateX(Math.PI / 2), mWhite, 0, 0.05, 4.4); // tail cone
-add(body, new THREE.SphereGeometry(0.62, 14, 10), mGlass, 0, 0.62, -0.6).scale.set(1, 0.8, 1.7);
-add(body, new THREE.BoxGeometry(10.8, 0.14, 1.7), mWhite, 0, 0.35, -0.3); // wing
-add(body, new THREE.BoxGeometry(0.8, 0.16, 1.75), mRed, -5.0, 0.35, -0.3); add(body, new THREE.BoxGeometry(0.8, 0.16, 1.75), mRed, 5.0, 0.35, -0.3);
-add(body, new THREE.BoxGeometry(3.6, 0.1, 1.0), mWhite, 0, 0.35, 5.2); // tailplane
-add(body, new THREE.BoxGeometry(0.1, 1.5, 1.2), mRed, 0, 1.0, 5.2); // fin
-add(body, new THREE.CylinderGeometry(0.2, 0.7, 0.9, 12).rotateX(Math.PI / 2), mRed, 0, 0, -2.75); // spinner base
-const prop = new THREE.Group(); prop.position.set(0, 0, -3.3); body.add(prop);
-add(prop, new THREE.BoxGeometry(0.16, 2.6, 0.05), mDark);
-add(prop, new THREE.BoxGeometry(2.6, 0.16, 0.05), mDark).visible = false;
-const flapL = add(body, new THREE.BoxGeometry(2.4, 0.06, 0.5), mRed, -2.2, 0.32, 0.65), flapR = add(body, new THREE.BoxGeometry(2.4, 0.06, 0.5), mRed, 2.2, 0.32, 0.65);
-const gear = new THREE.Group(); body.add(gear);
-function wheel(x, z, r) { add(gear, new THREE.CylinderGeometry(r, r, 0.22, 14).rotateZ(Math.PI / 2), mDark, x, -1.2 + r, z); add(gear, new THREE.BoxGeometry(0.1, 0.9, 0.1), mDark, x, -0.75, z); }
-wheel(0, -2.1, 0.28); wheel(-1.5, 0.9, 0.34); wheel(1.5, 0.9, 0.34);
-scene.add(plane);
+const PI2 = Math.PI / 2;
+function makeProp(parent, x, y, z, len, blades = 2) { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); for (let i = 0; i < blades; i++) { const b = add(g, new THREE.BoxGeometry(0.16, len, 0.05), mDark); b.rotation.z = (i * Math.PI) / blades; } return g; }
+function makeGear(parent) {
+  const g = new THREE.Group(); parent.add(g);
+  const wheel = (x, z, r) => { add(g, new THREE.CylinderGeometry(r, r, 0.22, 14).rotateZ(PI2), mDark, x, -1.2 + r, z); add(g, new THREE.BoxGeometry(0.1, 0.9, 0.1), mDark, x, -0.75, z); };
+  wheel(0, -2.1, 0.28); wheel(-1.5, 0.9, 0.34); wheel(1.5, 0.9, 0.34);
+  return g;
+}
+function buildModel(id) {
+  const body = new THREE.Group(), ref = { body, props: [], flaps: [], gear: null, burner: null };
+  if (id === "trainer") {
+    add(body, new THREE.CapsuleGeometry(0.75, 5.2, 6, 14).rotateX(PI2), mWhite, 0, 0, 0.2).scale.set(1, 0.95, 1);
+    add(body, new THREE.CylinderGeometry(0.05, 0.62, 2.8, 12).rotateX(PI2), mWhite, 0, 0.05, 4.4);
+    add(body, new THREE.SphereGeometry(0.62, 14, 10), mGlass, 0, 0.62, -0.6).scale.set(1, 0.8, 1.7);
+    add(body, new THREE.BoxGeometry(10.8, 0.14, 1.7), mWhite, 0, 0.35, -0.3);
+    add(body, new THREE.BoxGeometry(0.8, 0.16, 1.75), mRed, -5.0, 0.35, -0.3); add(body, new THREE.BoxGeometry(0.8, 0.16, 1.75), mRed, 5.0, 0.35, -0.3);
+    add(body, new THREE.BoxGeometry(3.6, 0.1, 1.0), mWhite, 0, 0.35, 5.2); add(body, new THREE.BoxGeometry(0.1, 1.5, 1.2), mRed, 0, 1.0, 5.2);
+    add(body, new THREE.CylinderGeometry(0.2, 0.7, 0.9, 12).rotateX(PI2), mRed, 0, 0, -2.75);
+    ref.props.push(makeProp(body, 0, 0, -3.3, 2.6));
+    ref.flaps.push(add(body, new THREE.BoxGeometry(2.4, 0.06, 0.5), mRed, -2.2, 0.32, 0.65), add(body, new THREE.BoxGeometry(2.4, 0.06, 0.5), mRed, 2.2, 0.32, 0.65));
+  } else if (id === "stunt") {
+    add(body, new THREE.CapsuleGeometry(0.55, 3.6, 6, 12).rotateX(PI2), mYellow, 0, 0, 0.3);
+    add(body, new THREE.CylinderGeometry(0.05, 0.5, 2.2, 10).rotateX(PI2), mYellow, 0, 0.05, 3.3);
+    add(body, new THREE.CylinderGeometry(0.62, 0.62, 0.9, 14).rotateX(PI2), mRed, 0, 0, -2.2);
+    add(body, new THREE.BoxGeometry(0.7, 0.25, 0.9), mDark, 0, 0.6, 0.2);
+    const wingU = add(body, new THREE.BoxGeometry(8.6, 0.12, 1.4), mYellow, 0, 1.25, -0.2), wingL = add(body, new THREE.BoxGeometry(8.0, 0.12, 1.3), mYellow, 0, -0.25, 0);
+    for (const sx of [-1, 1]) {
+      add(body, new THREE.BoxGeometry(0.9, 0.14, 1.45), mRed, sx * 4.0, 1.25, -0.2); add(body, new THREE.BoxGeometry(0.9, 0.14, 1.35), mRed, sx * 3.6, -0.25, 0);
+      for (const px of [2.0, 3.4]) { const st = add(body, new THREE.BoxGeometry(0.06, 1.55, 0.06), mDark, sx * px, 0.5, -0.1); st.rotation.z = sx * 0.04; }
+    }
+    add(body, new THREE.BoxGeometry(3.0, 0.08, 0.9), mYellow, 0, 0.2, 4.0); add(body, new THREE.BoxGeometry(0.08, 1.3, 1.1), mRed, 0, 0.9, 4.0);
+    ref.props.push(makeProp(body, 0, 0, -2.75, 2.5)); ref.flaps.push(wingL, wingL); void wingU;
+  } else if (id === "jet") {
+    add(body, new THREE.CylinderGeometry(0.55, 0.5, 6.5, 14).rotateX(PI2), mGrey, 0, 0, 0.5);
+    add(body, new THREE.ConeGeometry(0.55, 2.8, 14).rotateX(-PI2), mGrey, 0, 0, -4.15);
+    add(body, new THREE.SphereGeometry(0.45, 12, 8), mGlass, 0, 0.5, -1.6).scale.set(0.9, 0.9, 2.4);
+    const sh = new THREE.Shape([new THREE.Vector2(0, 1.0), new THREE.Vector2(4.3, -3.2), new THREE.Vector2(4.3, -3.9), new THREE.Vector2(-4.3, -3.9), new THREE.Vector2(-4.3, -3.2)]);
+    add(body, new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: false }).rotateX(-PI2), mGrey, 0, -0.1, 0.3);
+    for (const sx of [-1, 1]) {
+      add(body, new THREE.BoxGeometry(0.5, 0.45, 2.2), mDark, sx * 0.75, -0.1, -0.5);
+      const fin = add(body, new THREE.BoxGeometry(0.08, 1.4, 1.3), mGrey, sx * 0.7, 0.9, 3.2); fin.rotation.z = -sx * 0.25;
+      add(body, new THREE.BoxGeometry(1.8, 0.08, 1.0), mGrey, sx * 1.3, 0, 3.8);
+    }
+    add(body, new THREE.CylinderGeometry(0.42, 0.5, 0.9, 12).rotateX(PI2), mDark, 0, 0, 4.0);
+    ref.burner = add(body, new THREE.ConeGeometry(0.38, 2.4, 10).rotateX(PI2), new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0.85 }), 0, 0, 5.4);
+    ref.flaps.push(add(body, new THREE.BoxGeometry(1.8, 0.05, 0.5), mDark, -2.0, -0.02, 3.6), add(body, new THREE.BoxGeometry(1.8, 0.05, 0.5), mDark, 2.0, -0.02, 3.6));
+  } else {
+    add(body, new THREE.CapsuleGeometry(0.85, 7.2, 6, 16).rotateX(PI2), mWhite, 0, 0.1, 0);
+    add(body, new THREE.CylinderGeometry(0.1, 0.8, 2.2, 12).rotateX(PI2), mWhite, 0, 0.3, 5.2);
+    add(body, new THREE.SphereGeometry(0.55, 12, 8), mGlass, 0, 0.45, -4.1).scale.set(1, 0.7, 1.1);
+    for (const sx of [-1, 1]) add(body, new THREE.BoxGeometry(0.04, 0.2, 5.5), mDark, sx * 0.86, 0.35, -0.6);
+    add(body, new THREE.BoxGeometry(1.75, 0.12, 6.5), mBlue, 0, -0.2, 0.2).scale.set(1, 1, 1);
+    add(body, new THREE.BoxGeometry(12, 0.18, 2.2), mWhite, 0, -0.35, 0.5);
+    for (const sx of [-1, 1]) {
+      add(body, new THREE.CylinderGeometry(0.42, 0.36, 2.4, 12).rotateX(PI2), mGrey, sx * 3.2, -0.25, -0.4);
+      ref.props.push(makeProp(body, sx * 3.2, -0.25, -1.7, 2.6, 4));
+      ref.flaps.push(add(body, new THREE.BoxGeometry(2.6, 0.06, 0.55), mBlue, sx * 2.2, -0.3, 1.5));
+    }
+    add(body, new THREE.BoxGeometry(0.14, 2.6, 1.9), mBlue, 0, 1.7, 4.4); add(body, new THREE.BoxGeometry(4.6, 0.1, 1.1), mWhite, 0, 3.0, 4.6);
+  }
+  ref.gear = makeGear(body);
+  body.scale.setScalar(PL.sz);
+  return ref;
+}
+let ref = null, WHEELS = [], BODY_PTS = [];
+function setPlane(id) {
+  planeId = id; PL = PLANES[id];
+  try { localStorage.setItem("flightsim.plane", id); } catch { /* ignore */ }
+  while (plane.children.length) plane.remove(plane.children[0]);
+  ref = buildModel(id); plane.add(ref.body);
+  const z = PL.sz, GY = -1.25 * z;
+  WHEELS = [[0, GY, -2.1 * z], [-1.5 * z, GY, 0.9 * z], [1.5 * z, GY, 0.9 * z]];
+  BODY_PTS = [[-PL.half * z, 0.3 * z, -0.3 * z], [PL.half * z, 0.3 * z, -0.3 * z], [0, 0, -PL.nose * z], PL.tail.map((v) => v * z), [0, -0.7 * z, 0.5 * z], [0, -0.7 * z, -2 * z]];
+  shadow.scale.set(5.5 * z, 1, 5.5 * z);
+}
 
 const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-shadow.scale.set(5.5, 1, 5.5);
 scene.add(shadow);
+setPlane(planeId);
 
 // ---------- explosion particles ----------
 const P_N = 500, pPos = new Float32Array(P_N * 3).fill(-9999), pCol = new Float32Array(P_N * 3), pVel = new Float32Array(P_N * 3), pLife = new Float32Array(P_N);
@@ -283,7 +355,7 @@ function updateParticles(dt) {
 }
 
 // ---------- flight model ----------
-const MASS = 1100, WING = 16, TMAX = 4800, G = 9.81, GEAR_Y = -1.25;
+const G = 9.81;
 const S = {
   pos: new THREE.Vector3(), vel: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(),
   throttle: 0, pitch: 0, roll: 0, yaw: 0, gear: true, flaps: false, brake: false,
@@ -291,7 +363,7 @@ const S = {
 };
 const camQ = new THREE.Quaternion(), camPos = new THREE.Vector3();
 function reset() {
-  S.pos.set(0, AIRPORT_H + 1.5, RW_LEN / 2 - 60); S.vel.set(0, 0, 0); S.q.identity(); S.w.set(0, 0, 0);
+  S.pos.set(0, AIRPORT_H + 1.3 * PL.sz + 0.2, RW_LEN / 2 - 60); S.vel.set(0, 0, 0); S.q.identity(); S.w.set(0, 0, 0);
   S.throttle = 0; S.pitch = S.roll = S.yaw = 0; S.gear = true; S.flaps = false; S.brake = true;
   S.onGround = true; S.pitchHold = 0; S.crashed = false; S.time = 0; S.stall = false; S.touchdownNote = "";
   plane.visible = true; shadow.visible = true; pLife.fill(0); camQ.copy(S.q);
@@ -303,8 +375,6 @@ let paused = false, inverted = false, view = "chase", started = false;
 const F = new THREE.Vector3(), U = new THREE.Vector3(), R = new THREE.Vector3(), vb = new THREE.Vector3(), vd = new THREE.Vector3(),
   LD = new THREE.Vector3(), force = new THREE.Vector3(), qInv = new THREE.Quaternion(), dq = new THREE.Quaternion(), tmp = new THREE.Vector3(),
   nrm = new THREE.Vector3(), wp = new THREE.Vector3(), tw = new THREE.Vector3();
-const WHEELS = [[0, GEAR_Y, -2.1], [-1.5, GEAR_Y, 0.9], [1.5, GEAR_Y, 0.9]];
-const BODY_PTS = [[-5.3, 0.3, -0.3], [5.3, 0.3, -0.3], [0, 0, -3.6], [0, 0.6, 5.2], [0, -0.7, 0.5], [0, -0.7, -2]];
 let attitude = { pitch: 0, bank: 0, heading: 0 };
 
 function crash(why) {
@@ -315,7 +385,7 @@ function crash(why) {
 }
 
 function liftCoef(adeg, flaps) {
-  const stallA = flaps ? 13 : 15, cl0 = flaps ? 0.65 : 0.3;
+  const stallA = PL.stallA - (flaps ? 2 : 0), cl0 = PL.cl0 + (flaps ? 0.35 : 0);
   let cl;
   if (adeg > stallA) cl = Math.max(0.55, (cl0 + 0.1 * stallA) - 0.1 * (adeg - stallA));
   else if (adeg < -12) cl = cl0 - 1.2 + 0.05 * (adeg + 12);
@@ -329,35 +399,36 @@ function physics(dt) {
   const v = S.vel.length(), rho = 1.225 * Math.exp(-Math.max(S.pos.y, 0) / 9000), dynQ = 0.5 * rho * v * v;
   const fwd = -vb.z, alpha = v > 3 && fwd > 0 ? Math.atan2(-vb.y, fwd) : 0, beta = v > 3 && fwd > 0 ? Math.atan2(vb.x, fwd) : 0;
   const adeg = alpha * 57.2958, CL = liftCoef(adeg, S.flaps);
-  S.stall = !S.onGround && adeg > (S.flaps ? 13 : 15);
-  const CD = 0.03 + 0.065 * CL * CL + (S.gear ? 0.014 : 0) + (S.flaps ? 0.025 : 0) + Math.abs(beta) * 0.25;
+  const stallAng = PL.stallA - (S.flaps ? 2 : 0);
+  S.stall = !S.onGround && adeg > stallAng;
+  const CD = PL.cd0 + PL.k * CL * CL + (S.gear ? 0.014 : 0) + (S.flaps ? 0.025 : 0) + Math.abs(beta) * 0.25;
 
   // forces
   force.set(0, 0, 0);
   if (v > 0.5) {
     vd.copy(S.vel).divideScalar(v);
     LD.copy(U).addScaledVector(vd, -U.dot(vd));
-    if (LD.lengthSq() > 1e-6) { LD.normalize(); force.addScaledVector(LD, dynQ * WING * CL); }
-    force.addScaledVector(vd, -dynQ * WING * CD);
-    force.addScaledVector(R, -dynQ * WING * 1.1 * beta);
+    if (LD.lengthSq() > 1e-6) { LD.normalize(); force.addScaledVector(LD, dynQ * PL.wing * CL); }
+    force.addScaledVector(vd, -dynQ * PL.wing * CD);
+    force.addScaledVector(R, -dynQ * PL.wing * 1.1 * beta);
   }
-  force.addScaledVector(F, S.throttle * TMAX * clamp(1 - v / 125, 0.08, 1) * (rho / 1.225 * 0.3 + 0.7));
-  force.y -= MASS * G;
-  S.vel.addScaledVector(force, dt / MASS);
+  force.addScaledVector(F, S.throttle * PL.tmax * clamp(1 - v / PL.v0, 0.08, 1) * (rho / 1.225 * 0.3 + 0.7));
+  force.y -= PL.mass * G;
+  S.vel.addScaledVector(force, dt / PL.mass);
 
   // rotation: stick commands body rates, aerodynamics add stability
-  const eff = clamp(v / 32, 0.05, 1) * clamp(rho / 1.225 + 0.3, 0, 1);
+  const eff = clamp(v / PL.effV, 0.05, 1) * clamp(rho / 1.225 + 0.3, 0, 1);
   const grounded = S.onGround;
-  let tx = S.pitch * 0.85 * eff, ty = -S.yaw * 0.45 * eff, tz = -S.roll * 1.4 * eff;
+  let tx = S.pitch * PL.rate[0] * eff, ty = -S.yaw * PL.rate[2] * eff, tz = -S.roll * PL.rate[1] * eff;
   if (!grounded || v > 5) {
     tx += clamp(0.06 - alpha, -0.8, 0.8) * 0.7 * eff;     // trim / restoring toward ~3.5° AoA
     ty += -beta * 1.3 * eff;                               // weathervane
-    if (adeg > (S.flaps ? 13 : 15)) tx -= (adeg - 15) * 0.05; // stall break
+    if (adeg > stallAng) tx -= (adeg - stallAng) * 0.05; // stall break
   }
   if (grounded) {
     const sinP = clamp(F.y, -1, 1), pitchA = Math.asin(sinP), bankR = Math.atan2(-R.y, U.y);
     tz = bankR * 4;
-    tx = S.pitch > 0 && v > 24 ? S.pitch * 0.7 : -pitchA * 3;
+    tx = S.pitch > 0 && v > PL.manRotV ? S.pitch * 0.7 : -pitchA * 3;
     if (pitchA > 0.2 && tx > 0) tx = 0;
     ty = -(S.yaw || S.roll) * 0.7 * clamp(v / 6, 0, 1) * clamp(1.6 - v / 60, 0.3, 1);
   }
@@ -367,24 +438,24 @@ function physics(dt) {
     if (grounded) {
       // auto-rotate at ~60 kt with the throttle up; pull back also rotates
       S.pitchHold = pA;
-      if (S.throttle > 0.7 && v > 31 && S.pitch <= 0) tx = clamp((0.14 - pA) * 2.5, -0.5, 0.5);
-      else if (S.pitch > 0 && v > 24) tx = S.pitch * 0.7;
+      if (S.throttle > 0.7 && v > PL.rotV && S.pitch <= 0) tx = clamp((0.14 - pA) * 2.5, -0.5, 0.5);
+      else if (S.pitch > 0 && v > PL.manRotV) tx = S.pitch * 0.7;
       if (pA > 0.2 && tx > 0) tx = 0;
     } else {
       // roll command = bank angle; release = wings level
-      tz = clamp(-(S.roll * 0.6 - bR) * 2.4, -1.4, 1.4) * Math.max(eff, 0.3);
+      tz = clamp(-(S.roll * PL.maxBank - bR) * 2.4, -PL.rate[1], PL.rate[1]) * Math.max(eff, 0.3);
       // pitch command moves a held pitch attitude
       S.pitchHold = clamp(S.pitchHold + S.pitch * 0.45 * dt, -0.4, 0.45);
       let tgt = S.pitchHold + 0.35 * (1 / Math.max(Math.cos(bR), 0.5) - 1);
-      if (adeg > 10) tgt -= (adeg - 10) * 0.03 + 0.05;                 // stall protection
+      if (adeg > stallAng - 5) tgt -= (adeg - stallAng + 5) * 0.03 + 0.05;                 // stall protection
       if (S.agl < 18 && S.vel.y < -2) tgt += clamp((-S.vel.y - 2) * 0.05, 0, 0.18); // landing flare
-      tx = clamp((tgt - pA) * 2.6, -0.9, 0.9) * Math.max(eff, 0.3);
+      tx = clamp((tgt - pA) * 2.6, -0.9, 0.9) * PL.rate[0] / 0.85 * Math.max(eff, 0.3);
       ty = -bR * 0.35 * eff;                                          // coordinated turn
       if (S.agl > 40 && S.vel.y > 1) S.gear = false;                 // auto gear
-      if ((S.agl < 60 && S.vel.y < -1) || (S.agl < 100 && v < 40)) S.gear = true;
+      if ((S.agl < 60 && S.vel.y < -1) || (S.agl < 100 && v < PL.rotV * 1.3)) S.gear = true;
     }
   }
-  const k = 1 - Math.exp(-dt * 6);
+  const k = 1 - Math.exp(-dt * PL.resp);
   S.w.x += (tx - S.w.x) * k; S.w.y += (ty - S.w.y) * k; S.w.z += (tz - S.w.z) * k;
   const ang = S.w.length() * dt;
   if (ang > 1e-7) { tmp.copy(S.w).normalize(); dq.setFromAxisAngle(tmp, ang); S.q.multiply(dq).normalize(); }
@@ -447,7 +518,13 @@ beacon.position.set(0, AIRPORT_H + 130, 300); beacon.visible = false; scene.add(
 const bestKey = (id) => "flightsim.best." + id;
 const getBest = (id) => { try { return parseFloat(localStorage.getItem(bestKey(id))) || 0; } catch { return 0; } };
 const fmtT = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+function refreshPlaneMenu() {
+  const box = $("planes"); if (!box) return;
+  box.innerHTML = Object.entries(PLANES).map(([id, p]) => `<div class="pcard${id === planeId ? " sel" : ""}" data-p="${id}"><b>${p.name}</b><small>${p.tag}</small>
+    ${["SPEED", "AGILITY", "EASE"].map((l, i) => `<div class="stat"><span>${l}</span><i style="width:${p.stats[i] * 20}%"></i></div>`).join("")}</div>`).join("");
+}
 function refreshMenu() {
+  refreshPlaneMenu();
   for (const b of document.querySelectorAll("#menu button[data-m]")) {
     const best = getBest(b.dataset.m), el = b.querySelector(".best");
     if (el) el.textContent = best ? "best " + fmtT(best) : "";
@@ -456,32 +533,32 @@ function refreshMenu() {
 function rng(seed) { let a = seed; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function missionInit() {
   for (const c of [...ringGroup.children]) { c.geometry.dispose(); c.material.dispose(); ringGroup.remove(c); }
-  M.rings = []; M.idx = 0; M.timer = 0; M.started = false; M.points = 0; M.msg = ""; M.msgT = 0; beacon.visible = false;
+  M.rings = []; M.r = 50; M.idx = 0; M.timer = 0; M.started = false; M.points = 0; M.msg = ""; M.msgT = 0; beacon.visible = false;
   M.def = M.id ? MISSIONS[M.id] : null; M.phase = M.def ? "rings" : "off";
   $("endbtns").style.display = "none";
   if (!M.def) return;
   const def = M.def, rnd = rng(def.seed);
   let x = 0, z = RW_LEN / 2 - 60, y = AIRPORT_H + 20, hd = 0, dist = 0;
   for (let i = 0; i < def.n; i++) {
-    const sp = i === 0 ? 1100 : lerp(def.space[0], def.space[1], rnd());
+    const sp = i === 0 ? 1100 + 300 * (PL.rs - 1) : lerp(def.space[0], def.space[1], rnd()) * PL.rs;
     let best = null;
     for (let c = 0; c < 5; c++) {
-      const h2 = i === 0 ? 0 : hd + (rnd() * 2 - 1) * def.turn * Math.PI / 180, nx = x - Math.sin(h2) * sp, nz = z - Math.cos(h2) * sp, g = groundAt(nx, nz);
+      const h2 = i === 0 ? 0 : hd + (rnd() * 2 - 1) * def.turn * PL.rt * Math.PI / 180, nx = x - Math.sin(h2) * sp, nz = z - Math.cos(h2) * sp, g = groundAt(nx, nz);
       if (!best || g < best.g) best = { h2, nx, nz, g };
     }
     hd = best.h2; dist += sp;
     let ny = best.g + lerp(def.agl[0], def.agl[1], rnd());
-    ny = Math.max(clamp(ny, y - 120, y + 45), best.g + 35);
+    ny = Math.max(clamp(ny, y - 120 * PL.rs, y + 45 * PL.rs), best.g + 35);
     x = best.nx; z = best.nz; y = ny;
     M.rings.push({ pos: new THREE.Vector3(x, y, z), n: new THREE.Vector3() });
   }
-  M.par = dist / 42 + 70;
+  M.par = dist / PL.parV + 70; M.r = def.r * PL.rr;
   const start = new THREE.Vector3(0, AIRPORT_H + 20, RW_LEN / 2 - 60);
   M.rings.forEach((r, i) => {
     r.n.copy(i + 1 < M.rings.length ? M.rings[i + 1].pos : r.pos).sub(i === 0 ? start : M.rings[i - 1].pos);
     if (i + 1 >= M.rings.length) r.n.copy(r.pos).sub(M.rings[i - 1] ? M.rings[i - 1].pos : start);
     r.n.normalize();
-    const m = new THREE.Mesh(new THREE.TorusGeometry(def.r, def.r * 0.09, 12, 48), new THREE.MeshBasicMaterial({ color: 0x4de8ff, transparent: true, opacity: 0.5, fog: false }));
+    const m = new THREE.Mesh(new THREE.TorusGeometry(M.r, M.r * 0.09, 12, 48), new THREE.MeshBasicMaterial({ color: 0x4de8ff, transparent: true, opacity: 0.5, fog: false }));
     m.position.copy(r.pos); m.lookAt(r.pos.clone().add(r.n)); ringGroup.add(m); r.mesh = m;
   });
 }
@@ -497,12 +574,12 @@ function missionUpdate(dt) {
     if (d0 < 0 && d1 >= 0) {
       hitV.lerpVectors(prevPos, S.pos, d0 / (d0 - d1));
       const dist = hitV.distanceTo(r.pos);
-      if (dist <= M.def.r) {
-        const pts = 100 + Math.round((1 - dist / M.def.r) * 50); M.points += pts;
+      if (dist <= M.r) {
+        const pts = 100 + Math.round((1 - dist / M.r) * 50); M.points += pts;
         sparkle(r.pos, 90); audio.ding(); r.mesh.visible = false; M.idx++;
-        flash(dist < M.def.r * 0.3 ? `PERFECT +${pts}` : `RING +${pts}`, 1.5);
+        flash(dist < M.r * 0.3 ? `PERFECT +${pts}` : `RING +${pts}`, 1.5);
         if (M.idx >= M.rings.length) { M.phase = "land"; beacon.visible = true; flash("ALL RINGS DONE — LAND ON THE RUNWAY", 6); }
-      } else if (dist < M.def.r * 3) { flash("MISSED — turn around and try again", 2.5); audio.miss(); }
+      } else if (dist < M.r * 3) { flash("MISSED — turn around and try again", 2.5); audio.miss(); }
     }
   } else if (M.phase === "land" && S.onGround && onRunway(S.pos.x, S.pos.z) && S.vel.length() < 4) finishMission();
 }
@@ -565,7 +642,7 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => { keys.clear(); if (started) paused = true; });
-$("overlay").addEventListener("pointerdown", (e) => { const b = e.target.closest("button[data-m]"); if (b) startMission(b.dataset.m); });
+$("overlay").addEventListener("pointerdown", (e) => { const pc = e.target.closest(".pcard"); if (pc) { setPlane(pc.dataset.p); reset(); refreshPlaneMenu(); return; } const b = e.target.closest("button[data-m]"); if (b) startMission(b.dataset.m); });
 $("bRetry").addEventListener("pointerdown", () => reset());
 $("bMenu").addEventListener("pointerdown", showMenu);
 const down = (...c) => c.some((k) => keys.has(k));
@@ -659,11 +736,11 @@ const audio = {
   ding(off = 0) { this.beep(880, 0.15, off); this.beep(1320, 0.3, off + 0.1); },
   miss() { this.beep(180, 0.35); },
   toggle() { this.muted = !this.muted; if (this.nodes) this.nodes.master.gain.value = this.muted ? 0 : 0.6; },
-  update(throttle, speed, stall, crashed) {
+  update(throttle, speed, stall, crashed, mul = 1) {
     if (!this.nodes) return; const n = this.nodes, t = this.ctx.currentTime;
-    const f = 48 + throttle * 62 + speed * 0.12;
+    const f = (48 + throttle * 62 + speed * 0.12) * mul;
     n.o1.frequency.setTargetAtTime(f, t, 0.1); n.o2.frequency.setTargetAtTime(f * 0.5, t, 0.1);
-    n.lp.frequency.setTargetAtTime(350 + throttle * 900, t, 0.1);
+    n.lp.frequency.setTargetAtTime((350 + throttle * 900) * Math.min(mul, 1.6), t, 0.1);
     n.eg.gain.setTargetAtTime(crashed ? 0 : 0.035 + throttle * 0.07, t, 0.1);
     n.wg.gain.setTargetAtTime(crashed ? 0 : clamp(speed / 260, 0, 0.35), t, 0.2); n.bp.frequency.setTargetAtTime(400 + speed * 8, t, 0.2);
     n.hg.gain.setTargetAtTime(stall && !crashed && Math.floor(t * 6) % 2 === 0 ? 0.05 : 0, t, 0.01);
@@ -692,7 +769,7 @@ function updateHud(dt) {
   hudT += dt; if (hudT < 0.05) return; hudT = 0;
   const spd = S.vel.length();
   const agl = S.pos.y - groundAt(S.pos.x, S.pos.z);
-  $("spd").textContent = Math.round(spd * KT); $("alt").textContent = Math.round(S.pos.y * FT); $("agl").textContent = Math.max(0, Math.round((agl - 1.25) * FT));
+  $("spd").textContent = Math.round(spd * KT); $("alt").textContent = Math.round(S.pos.y * FT); $("agl").textContent = Math.max(0, Math.round((agl - 1.25 * PL.sz) * FT));
   $("vs").textContent = Math.round(S.vel.y * FT * 60); $("hdg").textContent = String(Math.round(((attitude.heading * 57.2958) + 360) % 360)).padStart(3, "0");
   $("thr").textContent = Math.round(S.throttle * 100); $("thrbar").style.width = S.throttle * 100 + "%";
   $("status").textContent = `${S.assist ? (mobile ? "EASY" : "EASY MODE") : "MANUAL"} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
@@ -726,23 +803,23 @@ function frame() {
   }
   // visuals
   plane.position.copy(S.pos); plane.quaternion.copy(S.q);
-  prop.rotation.z += dt * (8 + S.throttle * 90); gear.visible = S.gear;
-  flapL.rotation.x = flapR.rotation.x = S.flaps ? 0.5 : 0;
-  body.rotation.z = 0;
+  for (const p of ref.props) p.rotation.z += dt * (8 + S.throttle * 90);
+  ref.gear.visible = S.gear;
+  for (const f of ref.flaps) f.rotation.x = S.flaps ? 0.5 : 0;
+  if (ref.burner) { ref.burner.visible = S.throttle > 0.08 && !S.crashed; ref.burner.scale.set(1, 1, 0.3 + S.throttle * 1.4 + Math.random() * 0.15); }
   const gh = groundAt(S.pos.x, S.pos.z); shadow.position.set(S.pos.x, gh + 0.2, S.pos.z);
   shadow.material.opacity = 0.35 * clamp(1 - (S.pos.y - gh) / 300, 0, 1);
 
   camQ.slerp(S.q, 1 - Math.exp(-dt * (view === "chase" ? 4 : 30)));
   if (view === "chase") {
-    camera.fov = 62; tmp.set(0, 2.6, 11.5).applyQuaternion(camQ); camera.position.copy(S.pos).add(tmp);
+    camera.fov = 62; tmp.set(0, PL.chase[0] * PL.sz, PL.chase[1] * PL.sz).applyQuaternion(camQ); camera.position.copy(S.pos).add(tmp);
     camera.quaternion.copy(camQ); camera.rotateX(-0.06);
   } else {
-    camera.fov = 75; tmp.set(0, 0.85, -0.9).applyQuaternion(S.q); camera.position.copy(S.pos).add(tmp); camera.quaternion.copy(S.q);
+    camera.fov = 75; tmp.set(PL.cockpit[0], PL.cockpit[1] * PL.sz, PL.cockpit[2] * PL.sz).applyQuaternion(S.q); camera.position.copy(S.pos).add(tmp); camera.quaternion.copy(S.q);
   }
   camera.position.y = Math.max(camera.position.y, groundAt(camera.position.x, camera.position.z) + 2);
   camera.updateProjectionMatrix();
-  body.visible = view === "chase";
-  prop.visible = view === "chase";
+  ref.body.visible = view === "chase";
 
   for (let i = M.idx; i < M.rings.length; i++) {
     const r = M.rings[i]; if (!r.mesh.visible) continue;
@@ -757,9 +834,9 @@ function frame() {
     if (c.position.z - S.pos.z > CLOUD_R) c.position.z -= 2 * CLOUD_R; if (c.position.z - S.pos.z < -CLOUD_R) c.position.z += 2 * CLOUD_R;
   }
   updateChunks(S.pos.x, S.pos.z, 2);
-  audio.update(S.throttle, S.vel.length(), S.stall, S.crashed);
+  audio.update(S.throttle, S.vel.length(), S.stall, S.crashed, PL.snd);
   drawHorizon(); updateHud(dt); updateTouchUi(); updateMissionHud(); updateTarget();
   renderer.render(scene, camera);
 }
 frame();
-window.__sim = { M, startMission, showMenu, S, get paused() { return paused; }, get started() { return started; }, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };
+window.__sim = { PLANES, setPlane, get PL() { return PL; }, M, startMission, showMenu, S, get paused() { return paused; }, get started() { return started; }, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };
