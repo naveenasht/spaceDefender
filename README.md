@@ -73,3 +73,11 @@ src/
 
 - More characters/levels — both are plain data arrays in `config.ts`, so new entries just need a color and stat/weight tuning.
 - Settings menu (volume slider, key rebinding).
+
+## Drive Sim (car · bike · plane)
+
+A separate 3D driving/flying sandbox built with Three.js. Run `npm run dev` and open `/drive.html`.
+
+- `1` / `2` / `3` switch vehicle, `R` reset, `C` camera (chase / far / cockpit), `M` mute
+- Car & bike: `W`/`S` gas/brake, `A`/`D` steer, `Space` handbrake
+- Plane: `W`/`S` throttle, `↓`/`↑` pitch, `A`/`D` bank, `Q`/`E` rudder — take off from the runway in the middle of the ring road

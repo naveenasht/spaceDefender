@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Drive Sim — Car · Bike · Plane</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: 'Courier New', monospace; color: #fff; }
+      canvas { display: block; }
+      #hud { position: fixed; left: 16px; bottom: 16px; font-size: 14px; text-shadow: 0 0 4px #000; pointer-events: none; }
+      #speed { font-size: 48px; font-weight: bold; line-height: 1; }
+      #speed small { font-size: 16px; }
+      #bar { width: 160px; height: 8px; background: #0006; border: 1px solid #fff8; margin-top: 6px; }
+      #bar div { height: 100%; width: 0; background: #4f8; }
+      #top { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: center; gap: 8px; }
+      #top button { font: inherit; padding: 8px 14px; background: #0008; color: #fff; border: 1px solid #fff8; border-radius: 6px; cursor: pointer; }
+      #top button.on { background: #fc3; color: #000; border-color: #fc3; }
+      #help { position: fixed; right: 16px; top: 56px; font-size: 12px; line-height: 1.6; background: #0007; padding: 10px 12px; border-radius: 6px; max-width: 280px; }
+      #msg { position: fixed; top: 40%; left: 0; right: 0; text-align: center; font-size: 36px; font-weight: bold; text-shadow: 0 0 8px #000; opacity: 0; transition: opacity .4s; pointer-events: none; }
+      b { color: #fc3; }
+    </style>
+  </head>
+  <body>
+    <div id="top">
+      <button data-v="car">1 · Car</button>
+      <button data-v="bike">2 · Bike</button>
+      <button data-v="plane">3 · Plane</button>
+    </div>
+    <div id="hud">
+      <div id="speed">0<small> km/h</small></div>
+      <div id="alt"></div>
+      <div id="bar"><div></div></div>
+    </div>
+    <div id="help"></div>
+    <div id="msg"></div>
+    <script type="module" src="/src/drive/main.ts"></script>
+  </body>
+</html>
