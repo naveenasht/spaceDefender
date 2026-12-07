@@ -14,7 +14,7 @@ const SKY = 0x8ec9ff;
 scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(SKY, 200, 1600);
 
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 4000);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.6, 4000);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x4a6b3a, 1.1));
 const sun = new THREE.DirectionalLight(0xffffff, 2);
@@ -50,7 +50,7 @@ scene.add(ground);
 
 const road = new THREE.Mesh(new THREE.RingGeometry(RING_R - ROAD_W / 2, RING_R + ROAD_W / 2, 128), mat(0x333338));
 road.rotation.x = -Math.PI / 2;
-road.position.y = 0.03;
+road.position.y = 0.15;
 road.receiveShadow = true;
 scene.add(road);
 
@@ -61,19 +61,19 @@ for (let i = 0; i < 96; i++) {
   const d = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 4), dashMat);
   d.rotation.set(-Math.PI / 2, 0, 0);
   d.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), Math.PI - a);
-  d.position.set(Math.cos(a) * RING_R, 0.06, Math.sin(a) * RING_R);
+  d.position.set(Math.cos(a) * RING_R, 0.22, Math.sin(a) * RING_R);
   scene.add(d);
 }
 
 const runway = new THREE.Mesh(new THREE.PlaneGeometry(RUNWAY_W, RUNWAY_HALF_LEN * 2), mat(0x2b2b30));
 runway.rotation.x = -Math.PI / 2;
-runway.position.y = 0.04;
+runway.position.y = 0.15;
 runway.receiveShadow = true;
 scene.add(runway);
 for (let z = -RUNWAY_HALF_LEN + 10; z < RUNWAY_HALF_LEN - 10; z += 20) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 8), dashMat);
   m.rotation.x = -Math.PI / 2;
-  m.position.set(0, 0.07, z);
+  m.position.set(0, 0.22, z);
   scene.add(m);
 }
 
@@ -150,9 +150,9 @@ function wheel(r: number, w: number, x: number, y: number, z: number) {
   return m;
 }
 
-function buildCar() {
+function buildCar(body = 0xd62828) {
   const g = new THREE.Group();
-  g.add(box(2, 0.6, 4.4, 0xd62828, 0, 0.7, 0));
+  g.add(box(2, 0.6, 4.4, body, 0, 0.7, 0));
   g.add(box(1.7, 0.55, 2.1, 0x9ad0ff, 0, 1.25, 0.2));
   g.add(box(2.05, 0.15, 0.4, 0x222222, 0, 0.55, -2.1));
   for (const sx of [-1, 1]) for (const z of [-1.4, 1.4]) g.add(wheel(0.42, 0.3, sx * 1.05, 0.42, z));
@@ -472,6 +472,122 @@ function crash(v: Vehicle, text: string) {
   void v;
 }
 
+// ---------- traffic & pedestrians ----------
+interface TCar { m: THREE.Group; a: number; r: number; dir: 1 | -1; v: number; vmax: number; x: number; z: number }
+const traffic: TCar[] = [];
+const CAR_COLORS = [0x2a9d8f, 0xe9c46a, 0xf4a261, 0x457b9d, 0xeeeeee, 0x6a4c93, 0x222222, 0x8ac926];
+const N_CARS = 16;
+for (let i = 0; i < N_CARS; i++) {
+  const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+  const r = RING_R + (dir === 1 ? -4 : 4);
+  const m = buildCar(CAR_COLORS[i % CAR_COLORS.length]);
+  scene.add(m);
+  const a = 0.5 + (i / N_CARS) * (Math.PI * 2 - 1);
+  traffic.push({ m, a, r, dir, v: 0, vmax: 11 + rnd() * 9, x: 0, z: 0 });
+}
+
+interface Ped { m: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; tx: number; tz: number; speed: number; phase: number; state: 'walk' | 'down'; t: number; vx: number; vy: number; vz: number }
+const peds: Ped[] = [];
+const SHIRTS = [0xe63946, 0x457b9d, 0xf1faee, 0xffb703, 0x8338ec, 0x06d6a0, 0xff7f50];
+function pickTarget(pe: Ped) {
+  const a = rnd() * Math.PI * 2, r = 176 + rnd() * 48;
+  pe.tx = Math.cos(a) * r; pe.tz = Math.sin(a) * r;
+}
+for (let i = 0; i < 45; i++) {
+  const m = new THREE.Group();
+  const body = box(0.5, 0.75, 0.3, SHIRTS[i % SHIRTS.length], 0, 1.15, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), mat(0xf0c8a0)); head.position.y = 1.75; head.castShadow = true;
+  const mkLeg = (x: number) => {
+    const g = new THREE.Group(); g.position.set(x, 0.8, 0);
+    g.add(box(0.2, 0.8, 0.22, 0x2b3a67, 0, -0.4, 0));
+    return g;
+  };
+  const legL = mkLeg(-0.13), legR = mkLeg(0.13);
+  m.add(body, head, legL, legR);
+  const a = rnd() * Math.PI * 2, r = 176 + rnd() * 48;
+  m.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+  scene.add(m);
+  const pe: Ped = { m, legL, legR, tx: 0, tz: 0, speed: 1.1 + rnd() * 0.8, phase: rnd() * 6, state: 'walk', t: 0, vx: 0, vy: 0, vz: 0 };
+  pickTarget(pe);
+  peds.push(pe);
+}
+
+let hitCooldown = 0;
+function updateTraffic(dt: number) {
+  hitCooldown = Math.max(0, hitCooldown - dt);
+  const p = cur.kind !== 'plane' ? cur : null;
+  for (const c of traffic) {
+    const tx = -Math.sin(c.a) * c.dir, tz = Math.cos(c.a) * c.dir;
+    let gap = 1e9;
+    const consider = (x: number, z: number) => {
+      const dx = x - c.x, dz = z - c.z;
+      const f = dx * tx + dz * tz;
+      const l = Math.abs(-dx * tz + dz * tx);
+      if (f > 0 && l < 2.6 && f < gap) gap = f;
+    };
+    for (const o of traffic) if (o !== c) consider(o.x, o.z);
+    if (p) consider(p.pos.x, p.pos.z);
+    for (const pe of peds) consider(pe.m.position.x, pe.m.position.z);
+    gap -= 4.5;
+    const target = gap < 5 ? 0 : gap < 28 ? (c.vmax * (gap - 5)) / 23 : c.vmax;
+    c.v += THREE.MathUtils.clamp(target - c.v, -28 * dt, 6 * dt);
+    c.a += (c.dir * c.v / c.r) * dt;
+    c.x = Math.cos(c.a) * c.r; c.z = Math.sin(c.a) * c.r;
+    c.m.position.set(c.x, 0, c.z);
+    c.m.rotation.y = c.dir === 1 ? Math.PI - c.a : -c.a;
+
+    // collision with the player
+    const dx = cur.pos.x - c.x, dz = cur.pos.z - c.z;
+    const d = Math.hypot(dx, dz);
+    if (p) {
+      const min = 2.3 + (p.kind === 'bike' ? 0.6 : 1.3);
+      if (d < min) {
+        const n = (min - d) / (d || 1);
+        p.pos.x += dx * n; p.pos.z += dz * n;
+        if (Math.abs(p.speed) > 8 && hitCooldown === 0) { bump(); toast('CRASH!'); hitCooldown = 1; }
+        p.speed *= -0.3;
+        c.v = Math.max(0, c.v - 6);
+      }
+    } else if (cur.pos.y < 3.5 && d < 4) { crash(cur, 'CRASHED'); return; }
+  }
+}
+
+function updatePeds(dt: number) {
+  const p = cur.kind !== 'plane' ? cur : null;
+  for (const pe of peds) {
+    const pos = pe.m.position;
+    if (pe.state === 'walk') {
+      const dx = pe.tx - pos.x, dz = pe.tz - pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 1) pickTarget(pe);
+      else {
+        pos.x += (dx / d) * pe.speed * dt; pos.z += (dz / d) * pe.speed * dt;
+        pe.m.rotation.y = Math.atan2(-dx, -dz) + Math.PI; // face travel direction
+      }
+      pe.phase += pe.speed * 5 * dt;
+      pe.legL.rotation.x = Math.sin(pe.phase) * 0.6;
+      pe.legR.rotation.x = -Math.sin(pe.phase) * 0.6;
+      if (p) {
+        const hx = pos.x - p.pos.x, hz = pos.z - p.pos.z;
+        const rad = 0.5 + (p.kind === 'bike' ? 0.6 : 1.3);
+        if (Math.hypot(hx, hz) < rad && Math.abs(p.speed) > 2) {
+          const f = new THREE.Vector3(-Math.sin(p.heading), 0, -Math.cos(p.heading)).multiplyScalar(Math.abs(p.speed) * 0.7);
+          pe.state = 'down'; pe.t = 0; pe.vx = f.x; pe.vz = f.z; pe.vy = 3 + Math.abs(p.speed) * 0.1;
+          p.speed *= 0.85;
+          if (hitCooldown === 0) { bump(); toast('Watch the pedestrians!'); hitCooldown = 1.5; }
+        }
+      }
+    } else {
+      pe.t += dt;
+      pe.vy -= 20 * dt;
+      pos.x += pe.vx * dt; pos.z += pe.vz * dt; pos.y += pe.vy * dt;
+      if (pos.y <= 0.3) { pos.y = 0.3; pe.vy = 0; pe.vx *= 1 - Math.min(1, 4 * dt); pe.vz *= 1 - Math.min(1, 4 * dt); }
+      pe.m.rotation.x = -Math.PI / 2;
+      if (pe.t > 4) { pe.state = 'walk'; pe.m.rotation.x = 0; pos.y = 0; pickTarget(pe); }
+    }
+  }
+}
+
 // ---------- camera ----------
 function stepCamera(v: Vehicle, dt: number) {
   let dir: THREE.Vector3;
@@ -564,6 +680,8 @@ function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (cur.kind === 'plane') stepPlane(cur, dt); else stepGround(cur, dt);
+  updateTraffic(dt);
+  updatePeds(dt);
   stepCamera(cur, dt);
   sun.position.set(cur.pos.x + 300, 500, cur.pos.z + 200);
   sun.target.position.copy(cur.pos);
@@ -577,4 +695,4 @@ select('car');
 requestAnimationFrame(frame);
 
 // test hook
-(window as unknown as { __sim: unknown }).__sim = { get v() { return cur; }, keys, select };
+(window as unknown as { __sim: unknown }).__sim = { get v() { return cur; }, keys, select, tp: (k: 'car' | 'ped') => { const v = cur; if (k === 'car') { const c = traffic[2]; v.pos.set(c.x, 0, c.z); v.heading = c.m.rotation.y; v.pos.addScaledVector(new THREE.Vector3(Math.sin(v.heading), 0, Math.cos(v.heading)), 14); } else { const q = peds[0]; v.pos.set(q.m.position.x, 0, q.m.position.z + 12); v.heading = 0; } v.speed = 15; camInit = false; }, test: () => ({ cars: traffic.map((c) => +c.v.toFixed(1)).slice(0, 6), down: peds.filter((q) => q.state === 'down').length }) };
