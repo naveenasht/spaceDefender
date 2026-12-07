@@ -81,3 +81,4 @@ A separate 3D driving/flying sandbox built with Three.js. Run `npm run dev` and 
 - `1` / `2` / `3` switch vehicle, `R` reset, `C` camera (chase / far / cockpit), `M` mute
 - Car & bike: `W`/`S` gas/brake, `A`/`D` steer, `Space` handbrake
 - Plane: `W`/`S` throttle, `↓`/`↑` pitch, `A`/`D` bank, `Q`/`E` rudder — take off from the runway in the middle of the ring road
+- Phones: on-screen buttons appear automatically on touch devices (steer left, gas and brake on the right; the plane gets pitch and throttle pads), plus Reset and camera buttons

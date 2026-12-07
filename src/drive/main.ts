@@ -274,9 +274,46 @@ document.querySelectorAll<HTMLButtonElement>('#top button').forEach((b) =>
   b.addEventListener('click', () => { select(b.dataset.v as Kind); b.blur(); }),
 );
 
+// ---------- touch controls ----------
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+const touchEl = document.getElementById('touch')!;
+type Btn = [label: string, code: string, side: 'l' | 'r', col: number, row: number];
+function touchLayout(kind: Kind): Btn[] {
+  if (kind === 'plane') return [
+    ['◀', 'KeyA', 'l', 0, 0], ['▶', 'KeyD', 'l', 1, 0], ['Q', 'KeyQ', 'l', 0, 1], ['E', 'KeyE', 'l', 1, 1],
+    ['PITCH ▲', 'ArrowDown', 'r', 0, 0], ['PITCH ▼', 'ArrowUp', 'r', 1, 0], ['THR +', 'KeyW', 'r', 0, 1], ['THR −', 'KeyS', 'r', 1, 1],
+  ];
+  return [
+    ['◀', 'KeyA', 'l', 0, 0], ['▶', 'KeyD', 'l', 1, 0],
+    ['BRAKE', 'KeyS', 'r', 0, 0], ['GAS', 'KeyW', 'r', 1, 0], ['HAND\nBRAKE', 'Space', 'r', 0, 1],
+  ];
+}
+function buildTouch(kind: Kind) {
+  if (!IS_TOUCH) return;
+  document.body.classList.add('touch');
+  touchEl.innerHTML = '<div class="grp l"></div><div class="grp r"></div><div class="mini"><button data-k="R">⟲ Reset</button><button data-k="C">📷</button></div>';
+  for (const [label, code, side, col, row] of touchLayout(kind)) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.style.gridColumn = String(col + 1);
+    b.style.gridRow = String(row + 1);
+    const press = (e: Event) => { e.preventDefault(); keys.add(code); b.classList.add('p'); startAudio(); };
+    const release = (e: Event) => { e.preventDefault(); keys.delete(code); b.classList.remove('p'); };
+    b.addEventListener('pointerdown', press);
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, release);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    touchEl.querySelector('.' + side)!.appendChild(b);
+  }
+  touchEl.querySelectorAll<HTMLButtonElement>('.mini button').forEach((b) =>
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (b.dataset.k === 'R') respawn(); else camMode = (camMode + 1) % 3; startAudio(); }),
+  );
+}
+
 function updateHelp() {
+  buildTouch(cur.kind);
   const common = '<b>1/2/3</b> switch vehicle · <b>R</b> reset · <b>C</b> camera · <b>M</b> mute<br>';
   const help = document.getElementById('help')!;
+  if (IS_TOUCH) { help.innerHTML = cur.kind === 'plane' ? 'Hold THR + to speed up, then PITCH ▲ at ~80 km/h to take off.' : 'Stay on the tarmac — grass slows you down.'; return; }
   if (cur.kind === 'plane') {
     help.innerHTML = common + '<b>W/S</b> throttle · <b>↓/↑</b> pitch up/down<br><b>A/D</b> bank &amp; turn · <b>Q/E</b> rudder<br>Take off: full throttle, pull up at ~80 km/h.';
   } else {
