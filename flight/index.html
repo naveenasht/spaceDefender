@@ -16,7 +16,7 @@
   #horizon { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: 150px; height: 150px; border-radius: 50%; border: 2px solid #ffffff66; }
   #warn { position: absolute; left: 0; right: 0; top: 18%; text-align: center; font-size: 34px; font-weight: bold; color: #ff4d4d; letter-spacing: 6px; }
   #msg { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: 20px; color: #ffe08a; }
-  #help { position: absolute; right: 14px; top: 14px; font-size: 12px; line-height: 1.5; background: #07121fa0; padding: 8px 12px; border: 1px solid #ffffff33; border-radius: 4px; text-align: left; }
+  #help { position: absolute; right: 14px; bottom: 14px; font-size: 12px; line-height: 1.5; background: #07121fa0; padding: 8px 12px; border: 1px solid #ffffff33; border-radius: 4px; text-align: left; }
   #help.off { display: none; }
   #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #05101ccc; text-align: center; padding: 20px; cursor: pointer; }
   #overlay.off { display: none; }
@@ -49,6 +49,18 @@
   body.mobile #msg { font-size: 15px; top: 36%; }
   body.mobile #overlay .go { font-size: 17px; padding: 10px 26px; }
   body.mobile #overlay p { font-size: 13px; margin: 3px; }
+  #mission { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); text-align: center; font-size: 15px; line-height: 1.4; background: #07121fa0; padding: 6px 14px; border: 1px solid #ffd54a88; border-radius: 4px; display: none; white-space: nowrap; }
+  #mission b { color: #ffd54a; font-weight: normal; }
+  body.mobile #mission { top: 104px; font-size: 12px; padding: 3px 9px; }
+  #tgt { position: fixed; left: 50%; top: 50%; pointer-events: none; display: none; z-index: 4; transform: translate(-50%, -50%); text-align: center; color: #ffd54a; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+  #tgtarrow { display: none; font-size: 34px; line-height: 1; } #tgtdot { font-size: 30px; line-height: 1; } #tgtdist { font-size: 13px; }
+  #endbtns { position: fixed; left: 0; right: 0; top: 52%; display: none; justify-content: center; gap: 12px; z-index: 6; }
+  #endbtns button { pointer-events: auto; margin: 0; }
+  #menu { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 14px; max-width: 760px; }
+  #menu button { margin: 0; width: 220px; padding: 12px 10px; font-size: 16px; border-color: #7cf7ff; color: #7cf7ff; background: #0f3a45; }
+  #menu button small { display: block; font-size: 11px; color: #c9d6e3; letter-spacing: 0; margin-top: 4px; }
+  #menu button.free { border-color: #ffffff66; color: #fff; background: #0b1a2a; }
+  body.mobile #menu button { width: 160px; padding: 8px 6px; font-size: 13px; } body.mobile #menu { gap: 6px; margin-top: 8px; }
   kbd { background: #ffffff22; border: 1px solid #ffffff44; padding: 0 5px; border-radius: 3px; }
 </style>
 </head>
@@ -65,6 +77,7 @@
     <div id="status"></div>
   </div>
   <canvas id="horizon" width="300" height="300"></canvas>
+  <div id="mission"></div>
   <div id="warn"></div>
   <div id="msg"></div>
   <div id="help">
@@ -85,8 +98,17 @@
   Steer with <kbd>A</kbd>/<kbd>D</kbd> (bank) and <kbd>W</kbd>/<kbd>S</kbd> (nose down/up). Let go and it levels out.<br>
   To land: line up with the runway, lower the throttle (<kbd>Ctrl</kbd>) and let it glide down. Gear, brakes and stall protection are automatic.</p>
   <p class="mobonly">Mobile: drag on the left to steer (up = climb, left/right = bank), slide the throttle on the right,<br>tap <b>TAKE OFF</b> to go. Landscape works best.</p>
-  <div class="go"><span class="kbonly">CLICK</span><span class="mobonly" style="display:inline">TAP</span> TO FLY</div>
+  <h3 style="color:#9fb3c8;letter-spacing:3px;margin:14px 0 0">CHOOSE A MISSION — fly through the rings, then land</h3>
+  <div id="menu">
+    <button data-m="valley">① VALLEY RUN<small>8 rings · easy<br><span class="best"></span></small></button>
+    <button data-m="canyon">② CANYON SLALOM<small>12 rings · low &amp; twisty<br><span class="best"></span></small></button>
+    <button data-m="sky">③ SKY TOUR<small>15 rings · long haul<br><span class="best"></span></small></button>
+    <button data-m="free" class="free">FREE FLIGHT<small>no rings, just fly</small></button>
+  </div>
+
 </div>
+<div id="tgt"><div id="tgtarrow">▲</div><div id="tgtdot">◇</div><div id="tgtdist"></div></div>
+<div id="endbtns"><button class="primary" id="bRetry">RETRY</button><button id="bMenu">MENU</button></div>
 <div id="touch">
   <div id="stickzone"></div><div id="stickbase"></div><div id="stickknob"></div><div id="stickhint">DRAG TO STEER<br>up = climb</div>
   <div id="thrwrap"><div id="thrtrack"><i id="thrfill"></i><div id="thrlabel">THR</div></div></div>

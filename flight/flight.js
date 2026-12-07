@@ -249,6 +249,7 @@ scene.add(shadow);
 
 // ---------- explosion particles ----------
 const P_N = 500, pPos = new Float32Array(P_N * 3).fill(-9999), pCol = new Float32Array(P_N * 3), pVel = new Float32Array(P_N * 3), pLife = new Float32Array(P_N);
+const pKind = new Uint8Array(P_N);
 const pGeo = new THREE.BufferGeometry();
 pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
 const pPts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 9, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -258,16 +259,25 @@ function explode(p) {
     const a = Math.random() * 6.283, b = Math.random() * 3.1416 - 1.57, s = 8 + Math.random() * 40;
     pPos.set([p.x, p.y + 1, p.z], i * 3);
     pVel.set([Math.cos(a) * Math.cos(b) * s, Math.abs(Math.sin(b)) * s + 8, Math.sin(a) * Math.cos(b) * s], i * 3);
-    pLife[i] = 0.8 + Math.random() * 2.2;
+    pLife[i] = 0.8 + Math.random() * 2.2; pKind[i] = 0;
+  }
+}
+let pNext = 0;
+function sparkle(p, n) {
+  for (let k = 0; k < n; k++) {
+    const i = pNext++ % P_N, a = Math.random() * 6.283, b = Math.random() * 3.1416 - 1.57, sp = 6 + Math.random() * 22;
+    pPos.set([p.x, p.y, p.z], i * 3); pVel.set([Math.cos(a) * Math.cos(b) * sp, Math.sin(b) * sp, Math.sin(a) * Math.cos(b) * sp], i * 3);
+    pLife[i] = 0.6 + Math.random() * 0.8; pKind[i] = 1;
   }
 }
 function updateParticles(dt) {
   for (let i = 0; i < P_N; i++) {
     if (pLife[i] <= 0) { pPos[i * 3 + 1] = -9999; continue; }
-    pLife[i] -= dt; pVel[i * 3 + 1] -= 9 * dt;
+    pLife[i] -= dt; pVel[i * 3 + 1] -= (pKind[i] ? 2 : 9) * dt;
     for (let k = 0; k < 3; k++) pPos[i * 3 + k] += pVel[i * 3 + k] * dt;
     const f = clamp(pLife[i] / 2, 0, 1);
-    pCol[i * 3] = f * 1.4; pCol[i * 3 + 1] = f * f * 0.8; pCol[i * 3 + 2] = f * f * f * 0.3;
+    if (pKind[i]) { pCol[i * 3] = f * 1.4; pCol[i * 3 + 1] = f * 1.1; pCol[i * 3 + 2] = f * 0.3; }
+    else { pCol[i * 3] = f * 1.4; pCol[i * 3 + 1] = f * f * 0.8; pCol[i * 3 + 2] = f * f * f * 0.3; }
   }
   pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
 }
@@ -286,6 +296,7 @@ function reset() {
   S.onGround = true; S.pitchHold = 0; S.crashed = false; S.time = 0; S.stall = false; S.touchdownNote = "";
   plane.visible = true; shadow.visible = true; pLife.fill(0); camQ.copy(S.q);
   $("msg").textContent = ""; $("warn").textContent = "";
+  missionInit();
 }
 const keys = new Set();
 let paused = false, inverted = false, view = "chase", started = false;
@@ -422,6 +433,117 @@ function physics(dt) {
   if (S.pos.y < -50) crash("fell out of the world");
 }
 
+// ---------- missions ----------
+const MISSIONS = {
+  valley: { name: "Valley Run", n: 8, space: [550, 700], turn: 28, agl: [70, 130], r: 55, seed: 11 },
+  canyon: { name: "Canyon Slalom", n: 12, space: [450, 600], turn: 50, agl: [45, 100], r: 45, seed: 23 },
+  sky: { name: "Sky Tour", n: 15, space: [800, 1100], turn: 38, agl: [150, 350], r: 65, seed: 37 },
+};
+const M = { id: null, def: null, rings: [], idx: 0, timer: 0, started: false, phase: "off", points: 0, msg: "", msgT: 0, par: 0 };
+const ringGroup = new THREE.Group(); scene.add(ringGroup);
+const LAND_POS = new THREE.Vector3(0, AIRPORT_H + 25, 300);
+const beacon = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 260, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x55ff99, transparent: true, opacity: 0.25, fog: false, side: THREE.DoubleSide, depthWrite: false }));
+beacon.position.set(0, AIRPORT_H + 130, 300); beacon.visible = false; scene.add(beacon);
+const bestKey = (id) => "flightsim.best." + id;
+const getBest = (id) => { try { return parseFloat(localStorage.getItem(bestKey(id))) || 0; } catch { return 0; } };
+const fmtT = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+function refreshMenu() {
+  for (const b of document.querySelectorAll("#menu button[data-m]")) {
+    const best = getBest(b.dataset.m), el = b.querySelector(".best");
+    if (el) el.textContent = best ? "best " + fmtT(best) : "";
+  }
+}
+function rng(seed) { let a = seed; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function missionInit() {
+  for (const c of [...ringGroup.children]) { c.geometry.dispose(); c.material.dispose(); ringGroup.remove(c); }
+  M.rings = []; M.idx = 0; M.timer = 0; M.started = false; M.points = 0; M.msg = ""; M.msgT = 0; beacon.visible = false;
+  M.def = M.id ? MISSIONS[M.id] : null; M.phase = M.def ? "rings" : "off";
+  $("endbtns").style.display = "none";
+  if (!M.def) return;
+  const def = M.def, rnd = rng(def.seed);
+  let x = 0, z = RW_LEN / 2 - 60, y = AIRPORT_H + 20, hd = 0, dist = 0;
+  for (let i = 0; i < def.n; i++) {
+    const sp = i === 0 ? 1100 : lerp(def.space[0], def.space[1], rnd());
+    let best = null;
+    for (let c = 0; c < 5; c++) {
+      const h2 = i === 0 ? 0 : hd + (rnd() * 2 - 1) * def.turn * Math.PI / 180, nx = x - Math.sin(h2) * sp, nz = z - Math.cos(h2) * sp, g = groundAt(nx, nz);
+      if (!best || g < best.g) best = { h2, nx, nz, g };
+    }
+    hd = best.h2; dist += sp;
+    let ny = best.g + lerp(def.agl[0], def.agl[1], rnd());
+    ny = Math.max(clamp(ny, y - 120, y + 45), best.g + 35);
+    x = best.nx; z = best.nz; y = ny;
+    M.rings.push({ pos: new THREE.Vector3(x, y, z), n: new THREE.Vector3() });
+  }
+  M.par = dist / 42 + 70;
+  const start = new THREE.Vector3(0, AIRPORT_H + 20, RW_LEN / 2 - 60);
+  M.rings.forEach((r, i) => {
+    r.n.copy(i + 1 < M.rings.length ? M.rings[i + 1].pos : r.pos).sub(i === 0 ? start : M.rings[i - 1].pos);
+    if (i + 1 >= M.rings.length) r.n.copy(r.pos).sub(M.rings[i - 1] ? M.rings[i - 1].pos : start);
+    r.n.normalize();
+    const m = new THREE.Mesh(new THREE.TorusGeometry(def.r, def.r * 0.09, 12, 48), new THREE.MeshBasicMaterial({ color: 0x4de8ff, transparent: true, opacity: 0.5, fog: false }));
+    m.position.copy(r.pos); m.lookAt(r.pos.clone().add(r.n)); ringGroup.add(m); r.mesh = m;
+  });
+}
+function flash(text, t = 3) { M.msg = text; M.msgT = t; }
+const hitV = new THREE.Vector3(), prevPos = new THREE.Vector3();
+function missionUpdate(dt) {
+  if (!M.def || S.crashed || M.phase === "done") return;
+  if (!M.started && !S.onGround) M.started = true;
+  if (M.started) M.timer += dt;
+  M.msgT -= dt;
+  if (M.phase === "rings") {
+    const r = M.rings[M.idx], d0 = prevPos.clone().sub(r.pos).dot(r.n), d1 = S.pos.clone().sub(r.pos).dot(r.n);
+    if (d0 < 0 && d1 >= 0) {
+      hitV.lerpVectors(prevPos, S.pos, d0 / (d0 - d1));
+      const dist = hitV.distanceTo(r.pos);
+      if (dist <= M.def.r) {
+        const pts = 100 + Math.round((1 - dist / M.def.r) * 50); M.points += pts;
+        sparkle(r.pos, 90); audio.ding(); r.mesh.visible = false; M.idx++;
+        flash(dist < M.def.r * 0.3 ? `PERFECT +${pts}` : `RING +${pts}`, 1.5);
+        if (M.idx >= M.rings.length) { M.phase = "land"; beacon.visible = true; flash("ALL RINGS DONE — LAND ON THE RUNWAY", 6); }
+      } else if (dist < M.def.r * 3) { flash("MISSED — turn around and try again", 2.5); audio.miss(); }
+    }
+  } else if (M.phase === "land" && S.onGround && onRunway(S.pos.x, S.pos.z) && S.vel.length() < 4) finishMission();
+}
+function finishMission() {
+  M.phase = "done"; beacon.visible = false;
+  const smooth = /smooth/.test(S.touchdownNote) ? 100 : 0, bonus = Math.round(Math.max(0, M.par * 1.5 - M.timer) * 3), total = M.points + 200 + smooth + bonus;
+  const medal = M.timer <= M.par ? "🥇 GOLD" : M.timer <= M.par * 1.25 ? "🥈 SILVER" : M.timer <= M.par * 1.6 ? "🥉 BRONZE" : "COMPLETE";
+  const prev = getBest(M.id), isBest = !prev || M.timer < prev;
+  if (isBest) try { localStorage.setItem(bestKey(M.id), String(M.timer)); } catch { /* storage unavailable */ }
+  audio.ding(); audio.ding(0.25);
+  $("msg").innerHTML = `MISSION COMPLETE — ${medal}<br><span style="font-size:15px;color:#fff">Time ${fmtT(M.timer)} (par ${fmtT(M.par)})${isBest ? " · NEW BEST" : ""} · Score ${total}</span>`;
+}
+const tgtV = new THREE.Vector3(), tgtP = new THREE.Vector3();
+function updateTarget() {
+  const el = $("tgt");
+  const tp = M.def && !S.crashed && started && !paused ? (M.phase === "rings" ? M.rings[M.idx].pos : M.phase === "land" ? LAND_POS : null) : null;
+  if (!tp) { el.style.display = "none"; return; }
+  camera.updateMatrixWorld();
+  tgtV.copy(tp).applyMatrix4(camera.matrixWorldInverse); const behind = tgtV.z > 0;
+  tgtP.copy(tp).project(camera);
+  let sx = tgtP.x, sy = tgtP.y; if (behind) { sx = -sx; sy = -sy; }
+  const off = behind || Math.abs(sx) > 0.88 || Math.abs(sy) > 0.8;
+  if (off) { if (behind && Math.hypot(sx, sy) < 0.25) { sx = sx >= 0 ? 1 : -1; sy = 0; } const m = Math.max(Math.abs(sx) / 0.88, Math.abs(sy) / 0.8, 1e-3); sx /= m; sy /= m; }
+  el.style.display = "block"; el.style.left = (sx * 0.5 + 0.5) * window.innerWidth + "px"; el.style.top = (-sy * 0.5 + 0.5) * window.innerHeight + "px";
+  $("tgtarrow").style.display = off ? "block" : "none"; $("tgtdot").style.display = off ? "none" : "block";
+  $("tgtarrow").style.transform = `rotate(${Math.atan2(sx, sy)}rad)`;
+  $("tgtdist").textContent = Math.round(S.pos.distanceTo(tp)) + " m";
+}
+function updateMissionHud() {
+  const el = $("mission");
+  if (!M.def) { el.style.display = "none"; return; }
+  el.style.display = "block";
+  const status = M.phase === "rings" ? `RING <b>${M.idx + 1}/${M.rings.length}</b>` : M.phase === "land" ? "<b>LAND ON THE RUNWAY</b>" : "<b>COMPLETE</b>";
+  el.innerHTML = `${M.def.name.toUpperCase()} · ${status} · TIME <b>${fmtT(M.timer)}</b> · SCORE <b>${M.points}</b>`;
+}
+function showMenu() { refreshMenu(); $("overlay").classList.remove("off"); document.body.classList.remove("playing"); started = false; $("tgt").style.display = "none"; }
+function startMission(id) {
+  M.id = id === "free" ? null : id; reset();
+  $("overlay").classList.add("off"); document.body.classList.add("playing"); started = true; paused = false; audio.start(); canvas.focus();
+}
+
 // ---------- input ----------
 const THR_KEYS = { Digit1: 0.1, Digit2: 0.2, Digit3: 0.3, Digit4: 0.4, Digit5: 0.5, Digit6: 0.6, Digit7: 0.7, Digit8: 0.8, Digit9: 0.9, Digit0: 1.0 };
 window.addEventListener("keydown", (e) => {
@@ -443,7 +565,9 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => { keys.clear(); if (started) paused = true; });
-$("overlay").addEventListener("pointerdown", () => { $("overlay").classList.add("off"); document.body.classList.add("playing"); started = true; paused = false; audio.start(); canvas.focus(); });
+$("overlay").addEventListener("pointerdown", (e) => { const b = e.target.closest("button[data-m]"); if (b) startMission(b.dataset.m); });
+$("bRetry").addEventListener("pointerdown", () => reset());
+$("bMenu").addEventListener("pointerdown", showMenu);
 const down = (...c) => c.some((k) => keys.has(k));
 // ---------- mobile / touch controls ----------
 const touch = { active: false, x: 0, y: 0 };
@@ -491,7 +615,7 @@ function updateTouchUi() {
   $("thrlabel").textContent = "THR " + Math.round(S.throttle * 100);
   $("bMode").textContent = S.assist ? "EASY" : "MANUAL";
   $("bGear").style.display = $("bFlaps").style.display = S.assist ? "none" : "block";
-  $("bRestart").style.display = S.crashed ? "block" : "none";
+  $("bRestart").style.display = "none";
   $("bTake").style.display = S.onGround && S.throttle < 0.9 ? "block" : "none";
   $("bPause").textContent = paused ? "▶" : "❚❚";
 }
@@ -528,6 +652,12 @@ const audio = {
       this.nodes = { master, o1, o2, lp, eg, wg, hg, bp, buf };
     } catch { this.ctx = null; }
   },
+  beep(freq, dur, off = 0) {
+    if (!this.nodes || this.muted) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain(), t = c.currentTime + off;
+    o.frequency.value = freq; o.type = "triangle"; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g); g.connect(this.nodes.master); o.start(t); o.stop(t + dur);
+  },
+  ding(off = 0) { this.beep(880, 0.15, off); this.beep(1320, 0.3, off + 0.1); },
+  miss() { this.beep(180, 0.35); },
   toggle() { this.muted = !this.muted; if (this.nodes) this.nodes.master.gain.value = this.muted ? 0 : 0.6; },
   update(throttle, speed, stall, crashed) {
     if (!this.nodes) return; const n = this.nodes, t = this.ctx.currentTime;
@@ -574,11 +704,12 @@ function updateHud(dt) {
     else if (!S.onGround && !S.gear && agl < 90 && spd < 60 && S.throttle < 0.6) warn = "GEAR!";
   }
   $("warn").textContent = warn;
-  if (!S.crashed) $("msg").textContent = S.onGround && S.time < 1 ? "" : S.touchdownNote && S.onGround ? S.touchdownNote : "";
+  if (!S.crashed && M.phase !== "done") $("msg").textContent = M.msgT > 0 ? M.msg : S.onGround && S.time < 1 ? "" : S.touchdownNote && S.onGround ? S.touchdownNote : "";
+  $("endbtns").style.display = S.crashed || M.phase === "done" ? "flex" : "none";
 }
 
 // ---------- main loop ----------
-reset(); updateChunks(S.pos.x, S.pos.z, 99);
+reset(); refreshMenu(); updateChunks(S.pos.x, S.pos.z, 99);
 const clock = new THREE.Clock();
 let acc = 0;
 function frame() {
@@ -587,9 +718,9 @@ function frame() {
   if (!paused && started) {
     readInput(dt);
     if (!S.crashed) {
-      acc += dt; const h = 1 / 120;
+      prevPos.copy(S.pos); acc += dt; const h = 1 / 120;
       while (acc >= h) { physics(h); acc -= h; if (S.crashed) break; }
-      S.time += dt;
+      S.time += dt; missionUpdate(dt);
     } else if (S.crashed) { S.vel.set(0, 0, 0); }
     updateParticles(dt);
   }
@@ -613,6 +744,13 @@ function frame() {
   body.visible = view === "chase";
   prop.visible = view === "chase";
 
+  for (let i = M.idx; i < M.rings.length; i++) {
+    const r = M.rings[i]; if (!r.mesh.visible) continue;
+    const k = i - M.idx, mat = r.mesh.material;
+    if (k === 0) { mat.color.set(0xffd54a); mat.opacity = 1; r.mesh.scale.setScalar(1 + 0.04 * Math.sin(performance.now() / 180)); }
+    else { mat.color.set(0x4de8ff); mat.opacity = k === 1 ? 0.55 : k === 2 ? 0.3 : 0.15; r.mesh.scale.setScalar(1); }
+  }
+  beacon.material.opacity = 0.2 + 0.1 * Math.sin(performance.now() / 250);
   sky.position.copy(camera.position); water.position.set(camera.position.x, 0, camera.position.z);
   for (const c of clouds) {
     if (c.position.x - S.pos.x > CLOUD_R) c.position.x -= 2 * CLOUD_R; if (c.position.x - S.pos.x < -CLOUD_R) c.position.x += 2 * CLOUD_R;
@@ -620,8 +758,8 @@ function frame() {
   }
   updateChunks(S.pos.x, S.pos.z, 2);
   audio.update(S.throttle, S.vel.length(), S.stall, S.crashed);
-  drawHorizon(); updateHud(dt); updateTouchUi();
+  drawHorizon(); updateHud(dt); updateTouchUi(); updateMissionHud(); updateTarget();
   renderer.render(scene, camera);
 }
 frame();
-window.__sim = { S, get paused() { return paused; }, get started() { return started; }, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };
+window.__sim = { M, startMission, showMenu, S, get paused() { return paused; }, get started() { return started; }, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };
