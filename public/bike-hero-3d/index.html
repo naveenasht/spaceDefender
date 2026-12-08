@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-<title>Stunt Bike Hero 3D</title>
-<meta name="claude:search" content="A 3D side-scrolling physics stunt bike game in the style of Trials and Super Bike Hero, rendered with Three.js. Ride a dirt bike over hills, bumps, boxes and gap jumps, leaning to balance and land, and reach the finish flag before you crash. Five themed levels with checkpoints, medals and best times. Also known as a motocross trials or hill-climb bike game.">
+<title>Stunt Bike Race 3D</title>
+<meta name="claude:search" content="A 3D side-scrolling physics dirt bike race rendered with Three.js. Race four AI rivals over hills, bumps, boxes and gap jumps, leaning to balance and land, and cross the finish flag in first place. Five themed tracks with countdown starts, live standings, medals and best times. Also known as a motocross trials or hill-climb bike game.">
 <style>
   html, body { margin:0; height:100%; background:#0b0b14; overflow:hidden; font-family:'Courier New',monospace; touch-action:none; user-select:none; -webkit-user-select:none; }
   #wrap { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
@@ -85,6 +85,8 @@ try { const s = JSON.parse(localStorage.getItem(SAVE)); if (s && Array.isArray(s
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch (e) {} };
 let mode = 'menu', sel = 0, t = 0, muted = false;
 let lv, bike, cam, time, crashes, crashT, lastCp, rag, winInfo, shake;
+let rivals = [], phase = 'countdown', cd = 3.4, finishCount = 0;
+const RIVAL_DEFS = [ { name: 'ACE', body: 0x1d6fe0, shirt: 0x9ad0ff, z: -48 }, { name: 'BOLT', body: 0x2fb344, shirt: 0xd0ffd8, z: -24 }, { name: 'DASH', body: 0x8e44ec, shirt: 0xe3ccff, z: 24 }, { name: 'FLASH', body: 0xf08a1c, shirt: 0xffe2b8, z: 48 } ];
 const unlocked = i => i === 0 || save.best[i - 1] > 0;
 
 function ground(x) {
@@ -94,19 +96,22 @@ function ground(x) {
 }
 const slopeAt = x => (ground(x + 7) - ground(x - 7)) / 14;
 
-function spawn(x) {
+function newBikeState(x) {
   for (const p of lv.pits) if (x > p.x0 - 90 && x < p.x1 + 90) x = p.x1 + 110;
   const g = x0 => ground(x0), s = slopeAt(x), len = Math.hypot(1, s);
   const rx = x - WB / 2, ry = g(rx) - R - 1;
-  bike = { r: { x: rx, y: ry, px: rx, py: ry, c: false, nx: 0, ny: -1, ws: 0 },
+  const bike = { r: { x: rx, y: ry, px: rx, py: ry, c: false, nx: 0, ny: -1, ws: 0 },
            f: { x: rx + WB / len, y: ry + WB * s / len, px: rx + WB / len, py: ry + WB * s / len, c: false, nx: 0, ny: -1, ws: 0 },
            dead: false, flipT: 0, lean: 0, wr: 0, wf: 0 };
   if (x > 100) for (const w of [bike.r, bike.f]) w.px = w.x - 330 * DT * (1 / len);
-  rag = null;
+  return bike;
 }
+function spawn(x) { bike = newBikeState(x); rag = null; }
 function startLevel(i) {
   lv = buildLevel(i); sel = i; time = 0; crashes = 0; crashT = 0; lastCp = 0; winInfo = null; shake = 0;
-  spawn(40); cam = { x: 40, y: ground(40) - 40 }; buildScene(); mode = 'play';
+  spawn(40); cam = { x: 40, y: ground(40) - 40 }; phase = 'countdown'; cd = 3.4; finishCount = 0;
+  rivals = RIVAL_DEFS.map((d, k) => ({ ...d, b: newBikeState(40), inp: { gas: false, brake: false, left: false, right: false }, dead: false, deadT: 0, rag: null, fin: 0, finT: 0, stuckT: 0, stuckX: 0, stuckN: 0, repeat: 0, lastCrashX: -9999, skill: 0.9 + lv.idx * 0.015 + k * 0.012 + Math.random() * 0.02 }));
+  buildScene(); mode = 'play';
 }
 
 // ---------- audio ----------
@@ -161,16 +166,17 @@ function frameVec() {
   const r = bike.r, f = bike.f, dx = f.x - r.x, dy = f.y - r.y, d = Math.hypot(dx, dy) || 1;
   return { ux: dx / d, uy: dy / d, mx: (r.x + f.x) / 2, my: (r.y + f.y) / 2, ang: Math.atan2(dy, dx) };
 }
-function step() {
-  const r = bike.r, f = bike.f, live = !bike.dead && mode === 'play';
-  const gas = live && keys.gas, brake = live && keys.brake;
-  const lean = live ? (keys.left ? -1 : 0) + (keys.right ? 1 : 0) : 0;
+let vcap = VMAX;
+function step(inp = keys, go = true) {
+  const r = bike.r, f = bike.f, live = !bike.dead && mode === 'play' && go;
+  const gas = live && inp.gas, brake = live && inp.brake;
+  const lean = live ? (inp.left ? -1 : 0) + (inp.right ? 1 : 0) : 0;
   const { ux, uy } = frameVec();
   // drive
   const fwd = r.c ? ((r.x - r.px) * -r.ny + (r.y - r.py) * r.nx) / DT : 0;
   if (r.c) {
     const tx = -r.ny, ty = r.nx;
-    if (gas && fwd < VMAX) addAcc(r, tx * ACC, ty * ACC);
+    if (gas && fwd < vcap) addAcc(r, tx * ACC, ty * ACC);
     else if (brake && fwd < 30 && fwd > -180) addAcc(r, -tx * ACC * 0.55, -ty * ACC * 0.55);
     if (!gas && !brake) { r.px += (r.x - r.px) * 0.4 * DT; r.py += (r.y - r.py) * 0.4 * DT; }
   }
@@ -227,15 +233,18 @@ function crash(why, h) {
 function update(dt) {
   t += dt;
   if (mode === 'play') {
-    let n = 0; acc += dt; while (acc >= DT && n++ < 12) { acc -= DT; if (!winInfo) step(); else { keys.gas = false; step(); } if (!winInfo) checkCrash(); }
+    if (phase === 'countdown') { const pv = Math.ceil(cd); cd -= dt; if (Math.ceil(cd) !== pv && cd > 0) tone(440, 440, 0.15); if (cd <= 0) { phase = 'race'; tone(880, 880, 0.4); } }
+    const go = phase === 'race';
+    let n = 0; acc += dt; while (acc >= DT && n++ < 12) { acc -= DT; step(keys, go && !winInfo); if (!winInfo && go) checkCrash(); for (const rv of rivals) stepRival(rv, go); }
+    for (const rv of rivals) tickRival(rv, dt);
+    if (go && !winInfo) time += dt;
     if (!bike.dead && !winInfo) {
-      time += dt;
       const m = frameVec(); while (lastCp < lv.cps.length && m.mx > lv.cps[lastCp]) { lastCp++; tone(660, 990, 0.18, 'square', 0.08); }
       if (m.mx > lv.finishX) win();
     }
     if (bike.dead) {
       crashT -= dt;
-      if (rag) { rag.vy += G * dt; rag.x += rag.vx * dt; rag.y += rag.vy * dt; rag.a += rag.w * dt; const g = ground(rag.x); if (rag.y > g - 6) { rag.y = g - 6; rag.vy *= -0.3; rag.vx *= 0.8; rag.w *= 0.8; } }
+      if (rag) tickRag(rag, dt);
       if (crashT <= 0) { const cx = lastCp > 0 ? lv.cps[lastCp - 1] : 40; spawn(Math.max(40, cx - 170)); }
     }
     const m = frameVec(), tx = m.mx + Math.max(-120, Math.min(220, (bike.r.x - bike.r.px) / DT * 0.35)), ty = m.my - 30;
@@ -245,13 +254,54 @@ function update(dt) {
   engineSound();
 }
 let acc = 0, stuckT = 0, stuckX = 0, stuckN = 0;
+function tickRag(rg, dt) { rg.vy += G * dt; rg.x += rg.vx * dt; rg.y += rg.vy * dt; rg.a += rg.w * dt; const g = ground(rg.x); if (rg.y > g - 6) { rg.y = g - 6; rg.vy *= -0.3; rg.vx *= 0.8; rg.w *= 0.8; } }
+function racers() {
+  const list = [{ name: 'YOU', me: true, x: frameVec().mx, fin: winInfo ? winInfo.place : 0, col: '#ffcc00' }];
+  for (const rv of rivals) { const x = (rv.b.r.x + rv.b.f.x) / 2; list.push({ name: rv.name, x, fin: rv.fin, col: '#' + rv.body.toString(16).padStart(6, '0') }); }
+  return list.sort((a, b) => (a.fin && b.fin) ? a.fin - b.fin : a.fin ? -1 : b.fin ? 1 : b.x - a.x);
+}
+const ordinal = n => n + (['TH', 'ST', 'ND', 'RD'][n] || 'TH');
 function win() {
-  const L = lv.finishX, gold = L / 330, silver = L / 250, bronze = L / 180;
-  const medal = time <= gold && crashes === 0 ? 3 : time <= silver ? 2 : time <= bronze ? 1 : 0;
-  const idx = lv.idx, nb = !save.best[idx] || time < save.best[idx];
-  if (nb) { save.best[idx] = time; persist(); }
+  const place = ++finishCount, medal = place === 1 ? 3 : place === 2 ? 2 : place === 3 ? 1 : 0;
+  const idx = lv.idx; let nb = false;
+  if (place <= 3) { nb = !save.best[idx] || time < save.best[idx]; if (nb) save.best[idx] = time; }
   save.medals = save.medals || []; save.medals[idx] = Math.max(save.medals[idx] || 0, medal); persist();
-  winInfo = { medal, nb, gold, silver }; tone(660, 1320, 0.5, 'square', 0.12); mode = 'play';
+  winInfo = { medal, place, nb, unlock: place <= 3 }; tone(660, 1320, 0.5, 'square', 0.12); mode = 'play';
+}
+
+// ---------- rivals ----------
+function stepRival(rv, go) {
+  const sv = bike; bike = rv.b;
+  if (!rv.dead) {
+    const r = bike.r, a = frameVec().ang, vx = (r.x - r.px) / DT, air = !r.c && !bike.f.c, i = rv.inp, mx = frameVec().mx;
+    const gap = (sv.r.x + sv.f.x) / 2 - mx;
+    const tgt = VMAX * (rv.skill + Math.max(-0.05, Math.min(0.07, gap / 3000)));
+    i.gas = !rv.fin && vx < tgt; i.brake = false;
+    i.left = (air ? a > 0.35 : a > 0.6); i.right = (air ? a < -0.35 : a < -0.6);
+    vcap = gap > 500 ? VMAX * 1.07 : VMAX; step(i, go); vcap = VMAX;
+    // crash check
+    const h = headPos(), m = h.m; let why = '';
+    if (ground(h.x) < h.y + 8) why = 1; else if (ground(m.mx + h.upx * 30) < m.my + h.upy * 30 + 4) why = 1;
+    for (const p of lv.pits) if (m.mx > p.x0 && m.mx < p.x1 && m.my > p.yMin) why = 1;
+    if (h.upy > 0.35 && (bike.r.c || bike.f.c)) { bike.flipT += DT; if (bike.flipT > 0.7) why = 1; } else bike.flipT = 0;
+    if (go && !rv.fin) { rv.stuckT += DT; if (rv.stuckT > 0.5) { rv.stuckT = 0; const d = Math.abs(m.mx - rv.stuckX); rv.stuckX = m.mx; rv.stuckN = d < 4 ? rv.stuckN + 1 : 0; if (rv.stuckN >= 5) { rv.stuckN = 0; why = 1; } } }
+    if (m.mx < -30) { bike.r.x = bike.r.px = -30 - WB / 2; }
+    if (!rv.fin && m.mx > lv.finishX) { rv.fin = ++finishCount; rv.finT = time; }
+    if (why && !rv.fin) {
+      rv.dead = true; rv.deadT = 1.1; rv.crashX = m.mx;
+      const cvx = (bike.r.x - bike.r.px + bike.f.x - bike.f.px) / 2 / DT, cvy = (bike.r.y - bike.r.py + bike.f.y - bike.f.py) / 2 / DT;
+      rv.rag = { x: h.x, y: h.y + 6, vx: cvx * 0.9 + 60, vy: cvy - 180, a: 0, w: 7 + Math.random() * 4 };
+    }
+  } else step(rv.inp, false);
+  bike = sv;
+}
+function tickRival(rv, dt) {
+  if (!rv.dead) return;
+  rv.deadT -= dt; if (rv.rag) tickRag(rv.rag, dt);
+  if (rv.deadT <= 0) {
+    rv.repeat = Math.abs(rv.crashX - rv.lastCrashX) < 400 ? rv.repeat + 1 : 0; rv.lastCrashX = rv.crashX;
+    rv.b = newBikeState(Math.max(40, rv.crashX - 160 + rv.repeat * 140)); rv.dead = false; rv.rag = null; rv.stuckN = 0;
+  }
 }
 
 // ---------- input ----------
@@ -269,7 +319,7 @@ addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') { mode = 'menu'; return; }
   if (e.key === 'r' || e.key === 'R') { startLevel(lv.idx); return; }
-  if (winInfo && (e.key === 'Enter' || e.key === ' ')) { if (lv.idx < 4) startLevel(lv.idx + 1); else mode = 'menu'; e.preventDefault(); return; }
+  if (winInfo && (e.key === 'Enter' || e.key === ' ')) { if (lv.idx < 4 && winInfo.unlock) startLevel(lv.idx + 1); else mode = 'menu'; e.preventDefault(); return; }
   const k = km[e.key]; if (k) { keys[k] = true; e.preventDefault(); }
 });
 addEventListener('keyup', e => { const k = km[e.key]; if (k) keys[k] = false; });
@@ -278,7 +328,7 @@ function canvasPt(e) { const b = cv.getBoundingClientRect(); return { x: (e.clie
 cv.addEventListener('pointerdown', e => {
   audioInit(); const p = canvasPt(e);
   if (mode === 'menu') { for (let i = 0; i < 5; i++) { const c = cardRect(i); if (p.x > c.x && p.x < c.x + c.w && p.y > c.y && p.y < c.y + c.h) { sel = i; menuStart(); } } return; }
-  if (winInfo) { if (p.x < W / 2) startLevel(lv.idx); else if (lv.idx < 4) startLevel(lv.idx + 1); else mode = 'menu'; }
+  if (winInfo) { if (p.x < W / 2) startLevel(lv.idx); else if (lv.idx < 4 && winInfo.unlock) startLevel(lv.idx + 1); else mode = 'menu'; }
   else if (p.x > W - 90 && p.y < 60) mode = 'menu';
 });
 document.querySelectorAll('.btn').forEach(b => {
@@ -311,7 +361,7 @@ const TW = 70; // half width of the track
 const col = c => new THREE.Color(c);
 const mix = (a, b, k) => col(a).lerp(col(b), k);
 let levelGroup = null, bikeG = null, ragG = null, cpMats = [], skyBodies = null, stars = null;
-const B = {};   // bike parts
+let B = {};   // player's bike parts
 
 function gSmooth(x) {
   for (const p of lv.pits) if (x >= p.x0 && x <= p.x1) { const a = ground(p.x0), b = ground(p.x1), u = (x - p.x0) / (p.x1 - p.x0); return a + (b - a) * u; }
@@ -342,14 +392,14 @@ function setLimb(m, ax, ay, az, bx, by, bz) { _a.set(ax, ay, az); _b.set(bx, by,
 const std = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.55, metalness: 0.2 }, o));
 function box(w, h, d, m, x, y, z, parent) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; }
 
-function makeBike() {
-  const g = new THREE.Group(), body = std(0xe63946), dark = std(0x23262d), grey = std(0xaab2bd, { metalness: 0.7, roughness: 0.3 });
+function makeBike(bodyCol = 0xe63946, shirtCol = 0xffb703, helmCol = 0xe63946) {
+  const P = {}, g = new THREE.Group(), body = std(bodyCol), dark = std(0x23262d), grey = std(0xaab2bd, { metalness: 0.7, roughness: 0.3 });
   const wheel = () => { const w = new THREE.Group();
     const tyre = new THREE.Mesh(new THREE.TorusGeometry(R - 4, 4, 10, 24), std(0x15151a, { roughness: 0.9, metalness: 0 })); tyre.castShadow = true; w.add(tyre);
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(R - 5, R - 5, 3, 20), std(0xc9ced6, { metalness: 0.8 })); rim.rotation.x = Math.PI / 2; w.add(rim);
     for (let k = 0; k < 3; k++) { const s = new THREE.Mesh(new THREE.BoxGeometry(2 * (R - 5), 1.6, 5), std(0x555b66)); s.rotation.z = k * Math.PI / 3; w.add(s); }
     return w; };
-  B.wr = wheel(); B.wr.position.set(-WB / 2, 0, 0); B.wf = wheel(); B.wf.position.set(WB / 2, 0, 0); g.add(B.wr, B.wf);
+  P.wr = wheel(); P.wr.position.set(-WB / 2, 0, 0); P.wf = wheel(); P.wf.position.set(WB / 2, 0, 0); g.add(P.wr, P.wf);
   box(30, 11, 12, body, -2, 16, 0, g); box(22, 11, 13, body, 7, 25, 0, g).rotation.z = -0.15; box(26, 5, 11, dark, -15, 24, 0, g);
   box(14, 13, 14, dark, -2, 7, 0, g);
   for (const s of [-1, 1]) { box(24, 3.5, 3.5, grey, -17, 3, s * 6, g);
@@ -359,21 +409,21 @@ function makeBike() {
   const fend = box(22, 2, 11, body, 28, 24, 0, g); fend.rotation.z = -0.2;
   const ex = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.2, 28, 10), grey); ex.rotation.z = Math.PI / 2 + 0.1; ex.position.set(-22, 10, -9); g.add(ex);
   // rider
-  const rider = new THREE.Group(); g.add(rider); B.rider = rider;
-  const cj = 0x1d3557, cs = 0xffb703, ca = 0xffd166;
-  B.legs = [-1, 1].map(s => ({ s, up: limb(3.6, cj), lo: limb(3.2, cj) })); B.legs.forEach(l => rider.add(l.up, l.lo));
-  B.torso = limb(6, cs); B.arms = [-1, 1].map(s => ({ s, up: limb(2.8, ca), lo: limb(2.5, ca) })); B.arms.forEach(a => rider.add(a.up, a.lo)); rider.add(B.torso);
-  B.head = new THREE.Mesh(new THREE.SphereGeometry(9, 16, 12), std(0xe63946, { roughness: 0.3 })); B.head.castShadow = true; rider.add(B.head);
-  B.visor = box(6, 5, 11, std(0x111111, { roughness: 0.2 }), 0, 0, 0, rider);
+  const rider = new THREE.Group(); g.add(rider); P.rider = rider;
+  const cj = 0x1d3557, cs = shirtCol, ca = 0xffd166;
+  P.legs = [-1, 1].map(s => ({ s, up: limb(3.6, cj), lo: limb(3.2, cj) })); P.legs.forEach(l => rider.add(l.up, l.lo));
+  P.torso = limb(6, cs); P.arms = [-1, 1].map(s => ({ s, up: limb(2.8, ca), lo: limb(2.5, ca) })); P.arms.forEach(a => rider.add(a.up, a.lo)); rider.add(P.torso);
+  P.head = new THREE.Mesh(new THREE.SphereGeometry(9, 16, 12), std(helmCol, { roughness: 0.3 })); P.head.castShadow = true; rider.add(P.head);
+  P.visor = box(6, 5, 11, std(0x111111, { roughness: 0.2 }), 0, 0, 0, rider);
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  return g;
+  return { g, P };
 }
-function poseRider(l) {
+function poseRider(P, l) {
   const hip = [-8 + l * 3, 30], knee = [8, 29], foot = [2, 13], sh = [4 + l * 9, 60], hand = [17, 43], el = [(sh[0] + hand[0]) / 2 + 2, (sh[1] + hand[1]) / 2 - 8];
-  B.legs.forEach(L => { const z = L.s * 6; setLimb(L.up, hip[0], hip[1], z, knee[0], knee[1], z * 1.1); setLimb(L.lo, knee[0], knee[1], z * 1.1, foot[0], foot[1], z * 1.25); });
-  setLimb(B.torso, hip[0], hip[1], 0, sh[0], sh[1], 0);
-  B.arms.forEach(A => { const z = A.s * 11; setLimb(A.up, sh[0], sh[1] - 2, A.s * 6, el[0], el[1], z); setLimb(A.lo, el[0], el[1], z, hand[0], hand[1], A.s * 14); });
-  B.head.position.set(sh[0] + 5, sh[1] + 11, 0); B.visor.position.set(sh[0] + 11, sh[1] + 10, 0);
+  P.legs.forEach(L => { const z = L.s * 6; setLimb(L.up, hip[0], hip[1], z, knee[0], knee[1], z * 1.1); setLimb(L.lo, knee[0], knee[1], z * 1.1, foot[0], foot[1], z * 1.25); });
+  setLimb(P.torso, hip[0], hip[1], 0, sh[0], sh[1], 0);
+  P.arms.forEach(A => { const z = A.s * 11; setLimb(A.up, sh[0], sh[1] - 2, A.s * 6, el[0], el[1], z); setLimb(A.lo, el[0], el[1], z, hand[0], hand[1], A.s * 14); });
+  P.head.position.set(sh[0] + 5, sh[1] + 11, 0); P.visor.position.set(sh[0] + 11, sh[1] + 10, 0);
 }
 function makeRagdoll() {
   const g = new THREE.Group(); const mk = (r, c, a, b) => { const m = limb(r, c); setLimb(m, ...a, ...b); g.add(m); };
@@ -446,8 +496,9 @@ function buildScene() {
     const sg2 = new THREE.BufferGeometry(); sg2.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); skyBodies.add(new THREE.Points(sg2, new THREE.PointsMaterial({ color: 0xffffff, size: 7, sizeAttenuation: false, fog: false }))); }
   scene.add(skyBodies);
   // bike + rider
-  if (bikeG) { scene.remove(bikeG); disposeGroup(bikeG); } if (ragG) { scene.remove(ragG); disposeGroup(ragG); ragG = null; }
-  bikeG = makeBike(); scene.add(bikeG); ragG = makeRagdoll(); ragG.visible = false; scene.add(ragG);
+  if (bikeG) { scene.remove(bikeG); disposeGroup(bikeG); } rivalG.forEach(o => { scene.remove(o.g, o.rag); disposeGroup(o.g); disposeGroup(o.rag); }); rivalG = []; if (ragG) { scene.remove(ragG); disposeGroup(ragG); ragG = null; }
+  const mbk = makeBike(); bikeG = mbk.g; B = mbk.P; scene.add(bikeG);
+  rivalG = rivals.map(rv => { const o = makeBike(rv.body, rv.shirt, rv.body), rg = makeRagdoll(); rg.visible = false; scene.add(o.g, rg); return { g: o.g, P: o.P, rag: rg }; }); ragG = makeRagdoll(); ragG.visible = false; scene.add(ragG);
   camSnap = true;
 }
 const DECO = {
@@ -465,12 +516,15 @@ const DECO = {
                 { geo: new THREE.DodecahedronGeometry(16, 0), mat: new THREE.MeshLambertMaterial({ color: 0x4a3030, flatShading: true }), pos: [30, 8, 10] } ]; },
 };
 
-let camSnap = true; const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+let rivalG = [], camSnap = true; const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 function render3d() {
   const m = frameVec();
   bikeG.position.set(m.mx, -m.my, 0); bikeG.rotation.z = -m.ang;
-  B.wr.rotation.z = -bike.wr; B.wf.rotation.z = -bike.wf; B.rider.visible = !bike.dead; if (!bike.dead) poseRider(bike.lean);
+  B.wr.rotation.z = -bike.wr; B.wf.rotation.z = -bike.wf; B.rider.visible = !bike.dead; if (!bike.dead) poseRider(B, bike.lean);
   ragG.visible = !!rag; if (rag) { ragG.position.set(rag.x, -rag.y, 0); ragG.rotation.z = -rag.a; }
+  rivals.forEach((rv, k) => { const o = rivalG[k]; if (!o) return; const sv = bike; bike = rv.b; const fm = frameVec(); bike = sv; const b2 = rv.b;
+    o.g.position.set(fm.mx, -fm.my, rv.z); o.g.rotation.z = -fm.ang; o.P.wr.rotation.z = -b2.wr; o.P.wf.rotation.z = -b2.wf; o.P.rider.visible = !rv.dead; if (!rv.dead) poseRider(o.P, b2.lean);
+    o.rag.visible = !!(rv.dead && rv.rag); if (rv.rag) { o.rag.position.set(rv.rag.x, -rv.rag.y, rv.z); o.rag.rotation.z = -rv.rag.a; } });
   cpMats.forEach((mt, i) => mt.color.set(i < lastCp ? 0x5cd65c : 0xffd23f));
   const sp = Math.min(1, Math.abs(bike.r.ws) * R / VMAX);
   const tx = cam.x + 95, ty = -cam.y + 12, wantP = new THREE.Vector3(cam.x - 30, ty + 125, 335), wantL = new THREE.Vector3(tx, ty, 0);
@@ -483,30 +537,40 @@ function render3d() {
 }
 
 function hud() {
+  const rk = racers(), myPlace = rk.findIndex(r => r.me) + 1;
   txt(lv.theme.name.toUpperCase() + `  (${lv.idx + 1}/5)`, 20, 32, 20);
   txt(fmt(time), 20, 62, 30, winInfo ? '#7dff7d' : '#fff');
   txt(`CRASHES ${crashes}`, 20, 88, 16, '#ffb4b4');
-  if (save.best[lv.idx]) txt(`BEST ${fmt(save.best[lv.idx])}`, 20, 110, 16, '#ffd23f');
-  // progress bar
-  const m = frameVec(), p = Math.max(0, Math.min(1, m.mx / lv.finishX)), bx = W / 2 - 160, by = 18;
+  txt(String(myPlace), 20, 168, 84, myPlace === 1 ? '#ffd23f' : '#fff'); txt(ordinal(myPlace).replace(/^\d+/, '') + ' / ' + rk.length, 20 + String(myPlace).length * 50 + 6, 168, 24, '#fff');
+  // progress bar with rivals
+  const m = frameVec(), bx = W / 2 - 160, by = 18, pf = x => Math.max(0, Math.min(1, x / lv.finishX));
   ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(bx, by, 320, 10); ctx.fillStyle = '#fff'; lv.cps.forEach(x => ctx.fillRect(bx + 320 * x / lv.finishX - 1, by - 3, 3, 16));
-  ctx.fillStyle = '#ffd23f'; ctx.fillRect(bx, by, 320 * p, 10); ctx.fillStyle = '#e63946'; ctx.beginPath(); ctx.arc(bx + 320 * p, by + 5, 8, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffd23f'; ctx.fillRect(bx, by, 320 * pf(m.mx), 10);
+  for (const r of rk) { if (r.me) continue; ctx.fillStyle = r.col; ctx.beginPath(); ctx.arc(bx + 320 * pf(r.x), by + 5, 6, 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(bx + 320 * pf(m.mx), by + 5, 9, 0, 7); ctx.fill(); ctx.fillStyle = '#ffcc00'; ctx.beginPath(); ctx.arc(bx + 320 * pf(m.mx), by + 5, 6, 0, 7); ctx.fill();
   txt('MENU', W - 20, 32, 18, '#cfe', 'right');
+  // standings
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.roundRect(W - 150, 48, 134, 12 + rk.length * 22, 8); ctx.fill();
+  rk.forEach((r, i) => { ctx.fillStyle = r.col; ctx.fillRect(W - 140, 62 + i * 22, 10, 10); txt(`${i + 1}. ${r.name}`, W - 124, 72 + i * 22, 16, r.me ? '#ffd23f' : '#fff'); });
   if (bike.dead) { txt(crash.why || 'CRASHED', W / 2, H * 0.3, 64, '#ff6b6b', 'center'); }
-  if (mode === 'play' && !winInfo && time < 4 && !bike.dead) txt('↑ gas   ↓ brake   ← lean back   → lean forward   R restart', W / 2, H - 28, 18, '#fff', 'center');
+  if (phase === 'countdown') { const c = Math.ceil(cd - 0.4); txt(c > 0 ? String(c) : 'GO!', W / 2, H * 0.4, 130, c > 0 ? '#fff' : '#7dff7d', 'center'); txt('Beat 4 rivals to the flag!   Hold ↑ to rev', W / 2, H * 0.52, 22, '#fff', 'center'); }
+  else if (phase === 'race' && time < 1.2) txt('GO!', W / 2, H * 0.4, 130, '#7dff7d', 'center');
+  else if (mode === 'play' && !winInfo && time < 5 && !bike.dead) txt('↑ gas   ↓ brake   ← lean back   → lean forward   R restart', W / 2, H - 28, 18, '#fff', 'center');
   if (winInfo) {
-    ctx.fillStyle = 'rgba(8,10,28,.7)'; ctx.fillRect(0, 0, W, H);
-    txt('LEVEL COMPLETE!', W / 2, 140, 54, '#ffd23f', 'center');
-    const med = ['—', '🥉 BRONZE', '🥈 SILVER', '🥇 GOLD'][winInfo.medal]; txt(med, W / 2, 215, 48, '#fff', 'center');
-    txt(`Time ${fmt(time)}${winInfo.nb ? '   NEW BEST!' : ''}`, W / 2, 275, 26, '#cfe', 'center');
-    txt(`Crashes ${crashes}   (gold: ${fmt(winInfo.gold)}, no crashes)`, W / 2, 310, 18, '#cfe', 'center');
-    txt('R / tap left: retry', W / 2 - 150, 400, 20, '#fff', 'center'); txt(lv.idx < 4 ? 'ENTER / tap right: next level' : 'ENTER / tap right: menu', W / 2 + 190, 400, 20, '#fff', 'center');
+    ctx.fillStyle = 'rgba(8,10,28,.72)'; ctx.fillRect(0, 0, W, H);
+    txt('RACE FINISHED', W / 2, 90, 44, '#fff', 'center');
+    txt(ordinal(winInfo.place) + ' PLACE', W / 2, 180, 84, winInfo.place === 1 ? '#ffd23f' : winInfo.place <= 3 ? '#c0d0ff' : '#fff', 'center');
+    txt(['', '🥉 BRONZE', '🥈 SILVER', '🥇 GOLD'][winInfo.medal] || '', W / 2, 235, 34, '#fff', 'center');
+    txt(`Time ${fmt(time)}   Crashes ${crashes}${winInfo.nb ? '   NEW BEST!' : ''}`, W / 2, 275, 22, '#cfe', 'center');
+    rk.forEach((r, i) => txt(`${i + 1}. ${r.name}${r.fin ? '' : '  …'}`, W / 2, 312 + i * 22, 17, r.me ? '#ffd23f' : '#cfe', 'center'));
+    txt(winInfo.unlock ? (lv.idx < 4 ? 'Next track unlocked!' : 'All tracks cleared!') : 'Finish top 3 to unlock the next track', W / 2, 438, 20, winInfo.unlock ? '#7dff7d' : '#ffb4b4', 'center');
+    txt('R / tap left: race again', W / 2 - 180, 490, 20, '#fff', 'center'); txt(lv.idx < 4 && winInfo.unlock ? 'ENTER / tap right: next track' : 'ENTER / tap right: menu', W / 2 + 200, 490, 20, '#fff', 'center');
   }
 }
 function drawMenu() {
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#16213e'); g.addColorStop(1, '#e0527a'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#0d1226'; ctx.beginPath(); ctx.moveTo(0, H); for (let x = 0; x <= W; x += 10) ctx.lineTo(x, H - 50 - 30 * Math.sin(x * 0.01 + t * 0.4) - 15 * Math.sin(x * 0.03)); ctx.lineTo(W, H); ctx.fill();
-  txt('STUNT BIKE HERO 3D', W / 2, 90, 64, '#ffd23f', 'center'); txt('Ride, lean, land — and get to the flag in one piece', W / 2, 128, 20, '#fff', 'center');
+  txt('STUNT BIKE RACE 3D', W / 2, 90, 60, '#ffd23f', 'center'); txt('Race 4 rivals to the flag — finish top 3 to unlock the next track', W / 2, 128, 20, '#fff', 'center');
   for (let i = 0; i < 5; i++) {
     const c = cardRect(i), th = THEMES[i], lock = !unlocked(i), s = i === sel;
     ctx.save(); ctx.translate(0, s ? -8 : 0);
@@ -518,7 +582,7 @@ function drawMenu() {
     ctx.restore();
   }
   txt('← → choose   ENTER / click to ride   1-5 quick start   M mute', W / 2, 460, 18, '#fff', 'center');
-  if (Math.floor(t * 2) % 2 === 0) txt('Clear a level to unlock the next one', W / 2, 495, 18, '#ffd23f', 'center');
+  if (Math.floor(t * 2) % 2 === 0) txt('Podium finish (top 3) unlocks the next track', W / 2, 495, 18, '#ffd23f', 'center');
 }
 function render() { if (mode === 'menu') drawMenu(); else { render3d(); ctx.clearRect(0, 0, W, H); hud(); } }
 
