@@ -1018,6 +1018,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') muted = !muted;
   if (e.code === 'KeyT') hour = (hour + 4) % 24;
   if (e.code === 'KeyF') action();
+  if (e.code === 'KeyH') spawnMansion();
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   startAudio();
 });
@@ -1121,7 +1122,7 @@ function touchLayout(kind: Kind | 'foot'): Btn[] {
 function buildTouch(kind: Kind | 'foot') {
   if (!IS_TOUCH) return;
   document.body.classList.add('touch');
-  touchEl.innerHTML = '<div class="grp l"></div><div class="grp r"></div><div class="mini"><button data-k="R">⟲ Reset</button><button data-k="C">📷</button><button data-k="F">🚪 F</button><button data-k="T">🌙</button></div>';
+  touchEl.innerHTML = '<div class="grp l"></div><div class="grp r"></div><div class="mini"><button data-k="R">⟲ Reset</button><button data-k="C">📷</button><button data-k="H">🏠</button><button data-k="F">🚪 F</button><button data-k="T">🌙</button></div>';
   for (const [label, code, side, col, row] of touchLayout(kind)) {
     const b = document.createElement('button');
     b.textContent = label;
@@ -1135,13 +1136,13 @@ function buildTouch(kind: Kind | 'foot') {
     touchEl.querySelector('.' + side)!.appendChild(b);
   }
   touchEl.querySelectorAll<HTMLButtonElement>('.mini button').forEach((b) =>
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (b.dataset.k === 'R') respawn(); else if (b.dataset.k === 'F') action(); else if (b.dataset.k === 'T') hour = (hour + 4) % 24; else camMode = (camMode + 1) % 3; startAudio(); }),
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (b.dataset.k === 'R') respawn(); else if (b.dataset.k === 'F') action(); else if (b.dataset.k === 'H') spawnMansion(); else if (b.dataset.k === 'T') hour = (hour + 4) % 24; else camMode = (camMode + 1) % 3; startAudio(); }),
   );
 }
 
 function updateHelp() {
   buildTouch(onFoot ? 'foot' : cur.kind);
-  const common = '<b>1/2/3</b> switch vehicle · <b>R</b> reset · <b>C</b> camera · <b>T</b> time of day · <b>M</b> mute<br>';
+  const common = '<b>1/2/3</b> switch vehicle · <b>R</b> reset · <b>C</b> camera · <b>T</b> time of day · <b>H</b> spawn in mansion · <b>M</b> mute<br>';
   const help = document.getElementById('help')!;
   if (onFoot) { help.innerHTML = IS_TOUCH ? 'Drag the screen to look. Walk into a building with a green ENTRANCE sign; step on the cyan lift pad and tap 🚪 F.' : '<b>W/S</b> walk · <b>A/D</b> turn · <b>Q/E</b> strafe · <b>Shift</b> run<br>Drag the mouse to look around<br><b>F</b> get back in / use the lift (cyan pad)<br>Enter buildings with a green ENTRANCE sign.'; return; }
   if (IS_TOUCH) { help.innerHTML = cur.kind === 'plane' ? 'Hold THR + to speed up, then PITCH ▲ at ~80 km/h to take off.' : 'Stay on the tarmac — grass slows you down.'; return; }
@@ -1692,6 +1693,23 @@ function action() {
   });
 }
 
+// spawn point inside the mansion foyer (H key / 🏠 button / #mansion in the URL)
+function spawnMansion() {
+  const m = enterables[enterables.length - 1];
+  if (cur.kind === 'plane') select('car');
+  const w = walker;
+  [w.x, w.z] = toWorld(m, 0, 9);
+  w.heading = m.theta; w.pitch = 0; w.floor = 0; w.y = floorY(0); w.b = m; w.moving = 0;
+  // park the vehicle on the gravel drive in front of the portico, facing the house
+  const v = cur;
+  [v.pos.x, v.pos.z] = toWorld(m, 0, m.D / 2 + 14);
+  v.pos.y = 0; v.heading = m.theta; v.vx = v.vz = v.speed = v.steer = v.yawRate = 0; v.gear = 1;
+  v.model.position.copy(v.pos); v.model.rotation.set(0, v.heading, 0);
+  onFoot = true; person.m.visible = false; camInit = false;
+  updateHelp();
+  toast('Welcome to The Manor');
+}
+
 function promptText(): string {
   if (onFoot) {
     const b = walker.b;
@@ -1831,7 +1849,9 @@ function frame(now: number) {
 }
 
 select('car');
+if (location.hash === '#mansion') spawnMansion();
+addEventListener('hashchange', () => { if (location.hash === '#mansion') spawnMansion(); });
 requestAnimationFrame(frame);
 
 // test hook
-(window as unknown as { __sim: unknown }).__sim = { get v() { return cur; }, keys, select, action, walker, enterables, get onFoot() { return onFoot; }, tp: (k: 'car' | 'ped') => { const v = cur; if (k === 'car') { const c = traffic[2]; v.pos.set(c.x, 0, c.z); v.heading = c.m.rotation.y; v.pos.addScaledVector(new THREE.Vector3(Math.sin(v.heading), 0, Math.cos(v.heading)), 14); } else { const q = peds[0]; v.pos.set(q.m.position.x, 0, q.m.position.z + 12); v.heading = 0; } v.speed = 15; v.vx = -Math.sin(v.heading) * 15; v.vz = -Math.cos(v.heading) * 15; camInit = false; }, test: () => ({ cars: traffic.map((c) => +c.v.toFixed(1)).slice(0, 6), down: peds.filter((q) => q.state === 'down').length }) };
+(window as unknown as { __sim: unknown }).__sim = { get v() { return cur; }, keys, select, action, spawnMansion, walker, enterables, get onFoot() { return onFoot; }, tp: (k: 'car' | 'ped') => { const v = cur; if (k === 'car') { const c = traffic[2]; v.pos.set(c.x, 0, c.z); v.heading = c.m.rotation.y; v.pos.addScaledVector(new THREE.Vector3(Math.sin(v.heading), 0, Math.cos(v.heading)), 14); } else { const q = peds[0]; v.pos.set(q.m.position.x, 0, q.m.position.z + 12); v.heading = 0; } v.speed = 15; v.vx = -Math.sin(v.heading) * 15; v.vz = -Math.cos(v.heading) * 15; camInit = false; }, test: () => ({ cars: traffic.map((c) => +c.v.toFixed(1)).slice(0, 6), down: peds.filter((q) => q.state === 'down').length }) };
