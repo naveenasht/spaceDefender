@@ -35,6 +35,10 @@ A self-contained pseudo-3D motorbike racing game lives at `public/bike-racer/ind
 
 A side-scrolling physics stunt-bike game (Trials / Super Bike Hero style) lives at `public/bike-hero/index.html` (served at `/bike-hero/`). Ride a dirt bike over hills, bumps, boxes and gap jumps to the finish flag across 5 themed levels with checkpoints, medals and saved best times. **↑/W** gas, **↓/S** brake/reverse, **←/A** lean back (wheelie / raise nose), **→/D** lean forward, **R** restart, **Esc** menu, **M** mute. Touch buttons appear on touch devices. Clearing a level unlocks the next.
 
+## Bonus: Stunt Bike Hero 3D
+
+The stunt-bike game rebuilt in real 3D with [Three.js](https://threejs.org/) (bundled locally in `public/bike-hero-3d/lib/`): same physics and levels, but with a 3D bike and rider, lit and shadowed terrain, scenery, mountains and a chase camera. Served at `/bike-hero-3d/` (needs WebGL; open via the dev server or any static host, not `file://`). Controls are the same as Stunt Bike Hero.
+
 ## Development
 
 Requires Node.js 18+.
