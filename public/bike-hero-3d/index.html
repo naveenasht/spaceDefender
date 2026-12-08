@@ -24,6 +24,7 @@
   @media (pointer:coarse) { .btn { display:flex; } }
   #bl { left:var(--edge); } #br { left:calc(var(--edge) + var(--bs) + 2vw); }
   #bg { right:var(--edger); width:var(--bg); background:rgba(60,220,90,.35); border-color:rgba(160,255,180,.8); } #bb { right:calc(var(--edger) + var(--bg) + 2vw); background:rgba(230,70,70,.3); }
+  #bn { right:calc(var(--edger) + var(--bg) + 2vw); bottom:calc(var(--bot) + var(--bs) + 2vh); width:calc(var(--bs) * .86); background:rgba(40,150,255,.35); border-color:rgba(150,220,255,.85); }
   #fs { position:fixed; top:max(6px, env(safe-area-inset-top, 0px)); left:max(6px, env(safe-area-inset-left, 0px)); width:44px; height:30px; border-radius:8px; border:2px solid rgba(255,255,255,.5); background:rgba(0,0,0,.35); color:#fff; font:bold 16px sans-serif; display:none; align-items:center; justify-content:center; opacity:.7; }
   body.mobile.canfs.noctl #fs { display:flex; } body.isfs #fs { display:none; }
   #rot { position:fixed; inset:0; z-index:10; background:#0b0b14; color:#fff; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:18px; font:bold 20px 'Courier New',monospace; padding:24px; }
@@ -41,6 +42,7 @@
 <div class="btn" id="br" data-k="right"><i>↷</i>FWD</div>
 <div class="btn" id="bb" data-k="brake"><i>■</i>BRAKE</div>
 <div class="btn" id="bg" data-k="gas"><i>▲</i>GAS</div>
+<div class="btn" id="bn" data-k="nitro"><i>⚡</i>NITRO</div>
 <div id="fs" title="Fullscreen">⛶</div>
 <div id="rot"><div class="ph"></div><div>Rotate your phone to landscape<br><span style="font-weight:normal;font-size:15px;opacity:.8">Stunt Bike Race 3D is played sideways</span></div></div>
 <script type="module">
@@ -104,7 +106,7 @@ function buildLevel(idx) {
 }
 
 // ---------- state ----------
-const keys = { gas:false, brake:false, left:false, right:false };
+const keys = { gas:false, brake:false, left:false, right:false, nitro:false };
 checkOrient(); addEventListener('resize', checkOrient); addEventListener('orientationchange', () => setTimeout(checkOrient, 120));
 const SAVE = 'stuntBikeHero3D.v1';
 let save = { best: [0, 0, 0, 0, 0] };
@@ -113,6 +115,8 @@ const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); 
 let mode = 'menu', sel = 0, t = 0, muted = false;
 let lv, bike, cam, time, crashes, crashT, lastCp, rag, winInfo, shake;
 let rivals = [], phase = 'countdown', cd = 3.4, finishCount = 0;
+let nitro = 0.5, nitroOn = false, nitroFx = 0, nitroPickups = [];
+const NITRO_MULT = 1.4;
 const RIVAL_DEFS = [ { name: 'ACE', body: 0x1d6fe0, shirt: 0x9ad0ff, z: -48 }, { name: 'BOLT', body: 0x2fb344, shirt: 0xd0ffd8, z: -24 }, { name: 'DASH', body: 0x8e44ec, shirt: 0xe3ccff, z: 24 }, { name: 'FLASH', body: 0xf08a1c, shirt: 0xffe2b8, z: 48 } ];
 const unlocked = i => i === 0 || save.best[i - 1] > 0;
 
@@ -136,8 +140,8 @@ function newBikeState(x) {
 function spawn(x) { bike = newBikeState(x); rag = null; }
 function startLevel(i) {
   lv = buildLevel(i); sel = i; time = 0; crashes = 0; crashT = 0; lastCp = 0; winInfo = null; shake = 0;
-  spawn(40); cam = { x: 40, y: ground(40) - 40 }; phase = 'countdown'; cd = 3.4; finishCount = 0;
-  rivals = RIVAL_DEFS.map((d, k) => ({ ...d, b: newBikeState(40), inp: { gas: false, brake: false, left: false, right: false }, dead: false, deadT: 0, rag: null, fin: 0, finT: 0, stuckT: 0, stuckX: 0, stuckN: 0, repeat: 0, lastCrashX: -9999, skill: 0.9 + lv.idx * 0.015 + k * 0.012 + Math.random() * 0.02 }));
+  spawn(40); cam = { x: 40, y: ground(40) - 40 }; phase = 'countdown'; cd = 3.4; finishCount = 0; nitro = 0.5; nitroOn = false; nitroFx = 0; genNitros();
+  rivals = RIVAL_DEFS.map((d, k) => ({ ...d, b: newBikeState(40), inp: { gas: false, brake: false, left: false, right: false }, dead: false, deadT: 0, rag: null, nitro: 1, nitroOn: false, fin: 0, finT: 0, stuckT: 0, stuckX: 0, stuckN: 0, repeat: 0, lastCrashX: -9999, skill: 0.9 + lv.idx * 0.015 + k * 0.012 + Math.random() * 0.02 }));
   buildScene(); mode = 'play';
 }
 
@@ -162,7 +166,7 @@ function tone(f0, f1, dur, type = 'square', vol = 0.12) {
 function engineSound() {
   if (!eng) return;
   const sp = mode === 'play' && bike && !bike.dead ? Math.abs(bike.r.ws) * R / VMAX : 0;
-  eng.frequency.setTargetAtTime(48 + sp * 120 + (keys.gas ? 25 : 0), ac.currentTime, 0.06);
+  eng.frequency.setTargetAtTime(48 + sp * 120 + (keys.gas ? 25 : 0) + nitroFx * 70, ac.currentTime, 0.06);
   engGain.gain.setTargetAtTime(muted || mode !== 'play' || bike.dead ? 0 : 0.04 + sp * 0.04 + (keys.gas ? 0.02 : 0), ac.currentTime, 0.08);
 }
 
@@ -194,7 +198,8 @@ function frameVec() {
   return { ux: dx / d, uy: dy / d, mx: (r.x + f.x) / 2, my: (r.y + f.y) / 2, ang: Math.atan2(dy, dx) };
 }
 let vcap = VMAX;
-function step(inp = keys, go = true) {
+function step(inp = keys, go = true, boost = false) {
+  const cap = boost ? VMAX * NITRO_MULT : vcap;
   const r = bike.r, f = bike.f, live = !bike.dead && mode === 'play' && go;
   const gas = live && inp.gas, brake = live && inp.brake;
   const lean = live ? (inp.left ? -1 : 0) + (inp.right ? 1 : 0) : 0;
@@ -203,11 +208,11 @@ function step(inp = keys, go = true) {
   const fwd = r.c ? ((r.x - r.px) * -r.ny + (r.y - r.py) * r.nx) / DT : 0;
   if (r.c) {
     const tx = -r.ny, ty = r.nx;
-    if (gas && fwd < vcap) addAcc(r, tx * ACC, ty * ACC);
+    if (gas && fwd < cap) addAcc(r, tx * ACC * (boost ? 2.1 : 1), ty * ACC * (boost ? 2.1 : 1));
     else if (brake && fwd < 30 && fwd > -180) addAcc(r, -tx * ACC * 0.55, -ty * ACC * 0.55);
     if (!gas && !brake) { r.px += (r.x - r.px) * 0.4 * DT; r.py += (r.y - r.py) * 0.4 * DT; }
   }
-  if (r.c && fwd > VMAX * 1.12) for (const w of [r, f]) if (w.c) { w.px += (w.x - w.px) * 2.2 * DT; w.py += (w.y - w.py) * 2.2 * DT; }
+  if (r.c && fwd > cap * 1.12) for (const w of [r, f]) if (w.c) { w.px += (w.x - w.px) * 2.2 * DT; w.py += (w.y - w.py) * 2.2 * DT; }
   if (brake && fwd > 30) for (const w of [r, f]) if (w.c) { w.px += (w.x - w.px) * 4.5 * DT; w.py += (w.y - w.py) * 4.5 * DT; }
   // lean (torque as opposing forces on the wheels)
   if (lean) {
@@ -263,7 +268,11 @@ function update(dt) {
   if (mode === 'play') {
     if (phase === 'countdown') { const pv = Math.ceil(cd); cd -= dt; if (Math.ceil(cd) !== pv && cd > 0) tone(440, 440, 0.15); if (cd <= 0) { phase = 'race'; tone(880, 880, 0.4); } }
     const go = phase === 'race';
-    let n = 0; acc += dt; while (acc >= DT && n++ < 12) { acc -= DT; step(keys, go && !winInfo); if (!winInfo && go) checkCrash(); for (const rv of rivals) stepRival(rv, go); }
+    nitroOn = go && !winInfo && !bike.dead && keys.nitro && keys.gas && nitro > 0.02;
+    if (nitroOn) nitro = Math.max(0, nitro - dt * 0.28); else if (go) nitro = Math.min(1, nitro + dt * 0.035);
+    nitroFx += ((nitroOn ? 1 : 0) - nitroFx) * Math.min(1, dt * 6);
+    if (!bike.dead && !winInfo) { const pm = frameVec(); for (const n of nitroPickups) if (!n.got && Math.abs(pm.mx - n.x) < 60 && Math.abs(pm.my - n.y) < 60) { n.got = true; nitro = Math.min(1, nitro + 0.4); tone(700, 1500, 0.25, 'sine', 0.14); } }
+    let n = 0; acc += dt; while (acc >= DT && n++ < 12) { acc -= DT; step(keys, go && !winInfo, nitroOn); if (!winInfo && go) checkCrash(); for (const rv of rivals) stepRival(rv, go); }
     for (const rv of rivals) tickRival(rv, dt);
     if (go && !winInfo) time += dt;
     if (!bike.dead && !winInfo) {
@@ -297,6 +306,11 @@ function win() {
   winInfo = { medal, place, nb, unlock: place <= 3 }; tone(660, 1320, 0.5, 'square', 0.12); mode = 'play';
 }
 
+function genNitros() {
+  nitroPickups = [];
+  for (let x = 520; x < lv.finishX - 250; x += 640) { if (lv.pits.some(p => x > p.x0 - 160 && x < p.x1 + 160)) continue; nitroPickups.push({ x, y: ground(x) - 36, got: false }); }
+  for (const p of lv.pits) nitroPickups.push({ x: (p.x0 + p.x1) / 2, y: Math.min(ground(p.x0), ground(p.x1)) - 95, got: false });
+}
 // ---------- rivals ----------
 function stepRival(rv, go) {
   const sv = bike; bike = rv.b;
@@ -304,9 +318,11 @@ function stepRival(rv, go) {
     const r = bike.r, a = frameVec().ang, vx = (r.x - r.px) / DT, air = !r.c && !bike.f.c, i = rv.inp, mx = frameVec().mx;
     const gap = (sv.r.x + sv.f.x) / 2 - mx;
     const tgt = VMAX * (rv.skill + Math.max(-0.05, Math.min(0.07, gap / 3000)));
-    i.gas = !rv.fin && vx < tgt; i.brake = false;
+    rv.nitroOn = go && !rv.fin && !air && rv.nitro > 0.03 && gap > 250;
+    if (rv.nitroOn) rv.nitro = Math.max(0, rv.nitro - DT * 0.28); else rv.nitro = Math.min(1, rv.nitro + DT * 0.05);
+    i.gas = !rv.fin && vx < tgt * (rv.nitroOn ? NITRO_MULT : 1); i.brake = false;
     i.left = (air ? a > 0.35 : a > 0.6); i.right = (air ? a < -0.35 : a < -0.6);
-    vcap = gap > 500 ? VMAX * 1.07 : VMAX; step(i, go); vcap = VMAX;
+    vcap = gap > 500 ? VMAX * 1.07 : VMAX; step(i, go, rv.nitroOn); vcap = VMAX;
     // crash check
     const h = headPos(), m = h.m; let why = '';
     if (ground(h.x) < h.y + 8) why = 1; else if (ground(m.mx + h.upx * 30) < m.my + h.upy * 30 + 4) why = 1;
@@ -333,7 +349,7 @@ function tickRival(rv, dt) {
 }
 
 // ---------- input ----------
-const km = { ArrowUp:'gas', w:'gas', W:'gas', ArrowDown:'brake', s:'brake', S:'brake', ArrowLeft:'left', a:'left', A:'left', ArrowRight:'right', d:'right', D:'right' };
+const km = { ArrowUp:'gas', w:'gas', W:'gas', ArrowDown:'brake', s:'brake', S:'brake', ArrowLeft:'left', a:'left', A:'left', ArrowRight:'right', d:'right', D:'right', Shift:'nitro', ' ':'nitro', x:'nitro', X:'nitro', n:'nitro', N:'nitro' };
 function menuStart() { if (unlocked(sel)) startLevel(sel); }
 addEventListener('keydown', e => {
   audioInit();
@@ -438,6 +454,8 @@ function makeBike(bodyCol = 0xe63946, shirtCol = 0xffb703, helmCol = 0xe63946) {
   const hl = new THREE.Mesh(new THREE.SphereGeometry(5, 12, 10), std(0xfff6c0, { emissive: 0xfff2a0, emissiveIntensity: 0.6 })); hl.position.set(25, 34, 0); g.add(hl);
   const fend = box(22, 2, 11, body, 28, 24, 0, g); fend.rotation.z = -0.2;
   const ex = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.2, 28, 10), grey); ex.rotation.z = Math.PI / 2 + 0.1; ex.position.set(-22, 10, -9); g.add(ex);
+  P.flame = new THREE.Group(); const fm1 = new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.85, fog: false }), fm2 = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, fog: false });
+  const fo = new THREE.Mesh(new THREE.ConeGeometry(5, 34, 10), fm1), fi = new THREE.Mesh(new THREE.ConeGeometry(2.5, 20, 8), fm2); fo.rotation.z = fi.rotation.z = Math.PI / 2; fo.position.x = -17; fi.position.x = -10; P.flame.add(fo, fi); P.flame.position.set(-36, 10, -9); P.flame.visible = false; g.add(P.flame);
   // rider
   const rider = new THREE.Group(); g.add(rider); P.rider = rider;
   const cj = 0x1d3557, cs = shirtCol, ca = 0xffd166;
@@ -519,6 +537,11 @@ function buildScene() {
   const ft = checkerTex(); ft.wrapS = THREE.RepeatWrapping; gate(lv.finishX, new THREE.MeshLambertMaterial({ map: ft }));
   // start sign
   const sg = new THREE.Mesh(new THREE.BoxGeometry(4, 60, 90), new THREE.MeshLambertMaterial({ map: signTex('GO ►', '#c28a52', '#3a2410') })); sg.position.set(110, -ground(110) + 40, -TW - 16); grp.add(sg);
+  // nitro canisters
+  pickG = new THREE.Group(); grp.add(pickG);
+  const cm = new THREE.MeshStandardMaterial({ color: 0x2fa8ff, emissive: 0x2fa8ff, emissiveIntensity: 0.9, roughness: 0.3 }), rm = new THREE.MeshBasicMaterial({ color: 0x9fe4ff, transparent: true, opacity: 0.55, fog: false });
+  nitroPickups.forEach(n => { const o = new THREE.Group(); const can = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 24, 14), cm); const cap = new THREE.Mesh(new THREE.CylinderGeometry(4, 7, 5, 14), std(0xdddddd)); cap.position.y = 14; const ring = new THREE.Mesh(new THREE.TorusGeometry(20, 1.8, 8, 28), rm);
+    o.add(can, cap, ring); o.position.set(n.x, -n.y, 0); o.rotation.z = 0.5; n.mesh = o; n.ring = ring; pickG.add(o); });
   // sun/moon + stars follow the camera
   if (skyBodies) { scene.remove(skyBodies); skyBodies.traverse(o => o.geometry && o.geometry.dispose()); }
   skyBodies = new THREE.Group(); const disc = new THREE.Mesh(new THREE.SphereGeometry(150, 20, 14), new THREE.MeshBasicMaterial({ color: th.night ? (th.name === 'Volcano Rush' ? 0xffb347 : 0xf4f1d0) : 0xfff3b0, fog: false })); disc.position.set(900, 1100, -4500); skyBodies.add(disc);
@@ -546,21 +569,23 @@ const DECO = {
                 { geo: new THREE.DodecahedronGeometry(16, 0), mat: new THREE.MeshLambertMaterial({ color: 0x4a3030, flatShading: true }), pos: [30, 8, 10] } ]; },
 };
 
-let rivalG = [], camSnap = true; const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+let rivalG = [], camSnap = true, pickG = null; const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 function render3d() {
   const m = frameVec();
   bikeG.position.set(m.mx, -m.my, 0); bikeG.rotation.z = -m.ang;
+  B.flame.visible = nitroFx > 0.15; if (B.flame.visible) { const fl = 0.8 + Math.random() * 0.6; B.flame.scale.set(fl * (0.6 + nitroFx), 1 + Math.random() * 0.3, 1 + Math.random() * 0.3); }
+  for (const n of nitroPickups) if (n.mesh) { n.mesh.visible = !n.got; n.mesh.rotation.y = t * 2.2; n.ring.rotation.x = t * 1.3; n.mesh.position.y = -n.y + Math.sin(t * 3 + n.x) * 4; }
   B.wr.rotation.z = -bike.wr; B.wf.rotation.z = -bike.wf; B.rider.visible = !bike.dead; if (!bike.dead) poseRider(B, bike.lean);
   ragG.visible = !!rag; if (rag) { ragG.position.set(rag.x, -rag.y, 0); ragG.rotation.z = -rag.a; }
   rivals.forEach((rv, k) => { const o = rivalG[k]; if (!o) return; const sv = bike; bike = rv.b; const fm = frameVec(); bike = sv; const b2 = rv.b;
-    o.g.position.set(fm.mx, -fm.my, rv.z); o.g.rotation.z = -fm.ang; o.P.wr.rotation.z = -b2.wr; o.P.wf.rotation.z = -b2.wf; o.P.rider.visible = !rv.dead; if (!rv.dead) poseRider(o.P, b2.lean);
+    o.g.position.set(fm.mx, -fm.my, rv.z); o.g.rotation.z = -fm.ang; o.P.flame.visible = rv.nitroOn; if (rv.nitroOn) o.P.flame.scale.set(0.8 + Math.random() * 0.6, 1, 1); o.P.wr.rotation.z = -b2.wr; o.P.wf.rotation.z = -b2.wf; o.P.rider.visible = !rv.dead; if (!rv.dead) poseRider(o.P, b2.lean);
     o.rag.visible = !!(rv.dead && rv.rag); if (rv.rag) { o.rag.position.set(rv.rag.x, -rv.rag.y, rv.z); o.rag.rotation.z = -rv.rag.a; } });
   cpMats.forEach((mt, i) => mt.color.set(i < lastCp ? 0x5cd65c : 0xffd23f));
   const sp = Math.min(1, Math.abs(bike.r.ws) * R / VMAX);
   const tx = cam.x + 95, ty = -cam.y + 12, wantP = new THREE.Vector3(cam.x - 30, ty + 125, 335), wantL = new THREE.Vector3(tx, ty, 0);
   if (camSnap) { camPos.copy(wantP); camLook.copy(wantL); camSnap = false; } else { camPos.lerp(wantP, 0.25); camLook.lerp(wantL, 0.25); }
-  camera.position.copy(camPos); if (shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake * 9, (Math.random() - 0.5) * shake * 7, 0));
-  camera.lookAt(camLook); camera.fov = 48 + sp * 7; camera.updateProjectionMatrix();
+  camera.position.copy(camPos); if (nitroFx > 0.2) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * 2.5 * nitroFx, (Math.random() - 0.5) * 2 * nitroFx, 0)); if (shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake * 9, (Math.random() - 0.5) * shake * 7, 0));
+  camera.lookAt(camLook); camera.fov = 48 + sp * 7 + nitroFx * 9; camera.updateProjectionMatrix();
   sun.position.set(m.mx - 160, -m.my + 380, 230); sun.target.position.set(m.mx, -m.my, 0); sun.target.updateMatrixWorld();
   skyBodies.position.set(camera.position.x, 0, 0);
   renderer.render(scene, camera);
@@ -572,6 +597,11 @@ function hud() {
   txt(fmt(time), 20, 62, 30, winInfo ? '#7dff7d' : '#fff');
   txt(`CRASHES ${crashes}`, 20, 88, 16, '#ffb4b4');
   txt(String(myPlace), 20, 168, 84, myPlace === 1 ? '#ffd23f' : '#fff'); txt(ordinal(myPlace).replace(/^\d+/, '') + ' / ' + rk.length, 20 + String(myPlace).length * 50 + 6, 168, 24, '#fff');
+  // nitro meter
+  ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.beginPath(); ctx.roundRect(20, 186, 170, 20, 6); ctx.fill();
+  ctx.fillStyle = nitroOn ? '#9fe4ff' : nitro > 0.25 ? '#2fa8ff' : '#ff8a3d'; ctx.beginPath(); ctx.roundRect(23, 189, 164 * nitro, 14, 4); ctx.fill();
+  txt('NITRO', 24, 224, 14, '#9fe4ff'); txt(MOBILE ? 'tap NITRO' : 'SHIFT / SPACE', 100, 224, 12, '#cfe');
+  if (nitroFx > 0.2) { ctx.strokeStyle = `rgba(200,235,255,${0.5 * nitroFx})`; ctx.lineWidth = 2; for (let i = 0; i < 16; i++) { const a = Math.random() * 6.283, r0 = 260 + Math.random() * 180; ctx.beginPath(); ctx.moveTo(W / 2 + Math.cos(a) * r0, H / 2 + Math.sin(a) * r0 * 0.6); ctx.lineTo(W / 2 + Math.cos(a) * (r0 + 90), H / 2 + Math.sin(a) * (r0 + 90) * 0.6); ctx.stroke(); } }
   // progress bar with rivals
   const m = frameVec(), bx = W / 2 - 160, by = 18, pf = x => Math.max(0, Math.min(1, x / lv.finishX));
   ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(bx, by, 320, 10); ctx.fillStyle = '#fff'; lv.cps.forEach(x => ctx.fillRect(bx + 320 * x / lv.finishX - 1, by - 3, 3, 16));
@@ -585,7 +615,7 @@ function hud() {
   if (bike.dead) { txt(crash.why || 'CRASHED', W / 2, H * 0.3, 64, '#ff6b6b', 'center'); }
   if (phase === 'countdown') { const c = Math.ceil(cd - 0.4); txt(c > 0 ? String(c) : 'GO!', W / 2, H * 0.4, 130, c > 0 ? '#fff' : '#7dff7d', 'center'); txt(MOBILE ? 'Beat 4 rivals to the flag!   Hold GAS to rev' : 'Beat 4 rivals to the flag!   Hold ↑ to rev', W / 2, H * 0.52, 22, '#fff', 'center'); }
   else if (phase === 'race' && time < 1.2) txt('GO!', W / 2, H * 0.4, 130, '#7dff7d', 'center');
-  else if (mode === 'play' && !winInfo && time < 5 && !bike.dead) txt(MOBILE ? 'GAS to go   ↶ ↷ lean to balance in the air' : '↑ gas   ↓ brake   ← lean back   → lean forward   R restart', W / 2, MOBILE ? 78 : H - 28, 18, '#fff', 'center');
+  else if (mode === 'play' && !winInfo && time < 5 && !bike.dead) txt(MOBILE ? 'GAS go · ↶ ↷ lean · ⚡ boost' : '↑ gas   ↓ brake   ← → lean   SHIFT nitro   R restart', W / 2, MOBILE ? 78 : H - 28, 18, '#fff', 'center');
   if (winInfo) {
     ctx.fillStyle = 'rgba(8,10,28,.72)'; ctx.fillRect(0, 0, W, H);
     txt('RACE FINISHED', W / 2, 90, 44, '#fff', 'center');
@@ -629,7 +659,7 @@ function frame(now) {
   render(); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__hero = { scene, camera, dbg: () => [camera.position.toArray().map(v=>v|0), camLook.toArray().map(v=>v|0), frameVec().mx|0, -frameVec().my|0, cam.x|0, cam.y|0], g: x => ground(x), slope: x => slopeAt(x), sim(sec, pilot) { for (let i = 0; i < sec * 60; i++) { pilot(); update(1 / 60); if (winInfo) break; } }, keys, start: i => startLevel(i), get mode() { return mode; }, get win() { return winInfo; }, get crashes() { return crashes; },
+window.__hero = { scene, camera, get nitro() { return nitro; }, get pickups() { return nitroPickups.filter(n => n.got).length + '/' + nitroPickups.length; }, dbg: () => [camera.position.toArray().map(v=>v|0), camLook.toArray().map(v=>v|0), frameVec().mx|0, -frameVec().my|0, cam.x|0, cam.y|0], g: x => ground(x), slope: x => slopeAt(x), sim(sec, pilot) { for (let i = 0; i < sec * 60; i++) { pilot(); update(1 / 60); if (winInfo) break; } }, keys, start: i => startLevel(i), get mode() { return mode; }, get win() { return winInfo; }, get crashes() { return crashes; },
   get mx() { return bike ? frameVec().mx : 0; }, get my() { return bike ? frameVec().my : 0; }, get ang() { return bike ? frameVec().ang : 0; }, get fin() { return lv ? lv.finishX : 0; }, get dead() { return bike && bike.dead; }, get time() { return time; },
   get air() { return bike && !bike.r.c && !bike.f.c; } };
 })();
