@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bundle the whole arcade (hub + all 4 games) into one file: arcade.html. Run after `npm run build`."""
+"""Bundle the whole arcade (hub + all 3 games) into one file: arcade.html. Run after `npm run build`."""
 import re, pathlib, base64
 d = pathlib.Path('dist')
 def esc(s): return s.replace('</script', '<\\/script')
@@ -9,13 +9,12 @@ js = (d/'space-attacker'/m.group(1)).read_text()
 sa = sa.replace(m.group(0), '').replace('</body>', '<script type="module">' + esc(js) + '</script></body>')
 games = {
  'space-attacker': sa,
- 'space-attacker-3d': (d/'games/space-attacker-3d.html').read_text(),
  'flight-simulator': (d/'games/flight-simulator.html').read_text(),
  'drive-sim': (d/'games/drive-sim.html').read_text(),
 }
 hub = (d/'index.html').read_text()
 hub = hub.replace('href="./space-attacker/index.html"', 'href="#space-attacker"')
-for k in ('space-attacker-3d','flight-simulator','drive-sim'):
+for k in ('flight-simulator','drive-sim'):
     hub = hub.replace(f'href="./games/{k}.html"', f'href="#{k}"')
 store = ''.join(f'<script type="text/plain" id="g-{k}">{base64.b64encode(v.encode()).decode()}</script>' for k, v in games.items())
 loader = '''

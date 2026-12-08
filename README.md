@@ -76,4 +76,4 @@ src/
 
 ## Games hub website
 
-The root page (`index.html`) is an arcade menu linking to every game: Space Attacker (2D, `space-attacker/`), plus the single-file 3D games in `public/games/` — Space Attacker 3D, Flight Simulator and Drive Sim. `npm run build` outputs the whole site to `dist/` (relative paths, so it works from any folder or subpath). `.github/workflows/pages.yml` deploys it to GitHub Pages on push to `main`.
+The root page (`index.html`) is an arcade menu linking to every game: Space Attacker (2D, `space-attacker/`), plus the single-file 3D games in `public/games/` — Plane Simulator and Drive Sim. `npm run build` outputs the whole site to `dist/` (relative paths, so it works from any folder or subpath). `.github/workflows/pages.yml` deploys it to GitHub Pages on push to `main`.
