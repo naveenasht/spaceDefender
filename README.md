@@ -31,6 +31,10 @@ A browser-based top-down space shooter built with [Phaser](https://phaser.io/) 4
 
 A self-contained pseudo-3D motorbike racing game lives at `public/bike-racer/index.html` (served at `/bike-racer/` by `npm run dev` / `npm run preview`, or just open the file in a browser). 3 laps against 7 AI rivals: **↑/W** gas, **↓/S** brake, **←/→ or A/D** steer, **Space/Shift** nitro, **M** mute, **R** restart. Grass, trees and rocks slow you down; curves push you outward; best lap time is saved in `localStorage`. On touch devices on-screen buttons appear.
 
+## Bonus: Stunt Bike Hero
+
+A side-scrolling physics stunt-bike game (Trials / Super Bike Hero style) lives at `public/bike-hero/index.html` (served at `/bike-hero/`). Ride a dirt bike over hills, bumps, boxes and gap jumps to the finish flag across 5 themed levels with checkpoints, medals and saved best times. **↑/W** gas, **↓/S** brake/reverse, **←/A** lean back (wheelie / raise nose), **→/D** lean forward, **R** restart, **Esc** menu, **M** mute. Touch buttons appear on touch devices. Clearing a level unlocks the next.
+
 ## Development
 
 Requires Node.js 18+.
