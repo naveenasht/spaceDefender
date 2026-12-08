@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Car Racing</title>
+<meta name="claude:search" content="A realistic 3D car racing game. Pick a car, then race three laps against seven AI drivers around a closed circuit with hills, kerbs and guardrails. Real tyre-grip physics with automatic gears, oversteer, handbrake drifts and a chase or bonnet camera. Keyboard or touch controls. Similar to Gran Turismo or Forza style racers." />
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: 'Courier New', monospace; color: #fff; user-select: none; -webkit-user-select: none; touch-action: none; }
+  canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 16px; background: #05070dcc; z-index: 20; }
+  .screen.on { display: flex; }
+  h1 { margin: 0 0 6px; font-size: clamp(30px, 7vw, 60px); letter-spacing: 5px; color: #ff9a4d; text-shadow: 0 0 20px #ff5a1f; }
+  h2 { margin: 0 0 10px; color: #ff9a4d; letter-spacing: 3px; }
+  p { margin: 5px 0; line-height: 1.5; color: #c9d6e3; font-size: 14px; }
+  button { font: inherit; color: #c9d6e3; background: #0b1626cc; border: 2px solid #2f4b6b; padding: 10px 26px; margin: 6px; cursor: pointer; letter-spacing: 2px; border-radius: 4px; }
+  button:hover { border-color: #ff9a4d; color: #fff; }
+  button.primary { background: #4a2208cc; border-color: #ff9a4d; color: #ff9a4d; font-size: 20px; padding: 12px 44px; }
+  .cars { display: flex; gap: 10px; margin: 14px 0; flex-wrap: wrap; justify-content: center; }
+  .car { width: 96px; padding: 10px 6px; font-size: 12px; margin: 0; }
+  .car i { display: block; width: 30px; height: 30px; margin: 0 auto 6px; border-radius: 50%; background: var(--c); border: 2px solid #fff8; }
+  .car.sel { border-color: var(--c); box-shadow: 0 0 14px var(--c); color: #fff; }
+  .big { font-size: 22px; color: #ff9a4d; }
+  .hud { position: fixed; z-index: 5; pointer-events: none; text-shadow: 0 2px 4px #000a; display: none; }
+  .hud.on { display: block; }
+  #h-tl { left: 14px; top: 10px; font-size: 16px; line-height: 1.5; }
+  #h-tl b { font-size: 26px; color: #ffcf5c; }
+  #h-br { right: 16px; bottom: 56px; text-align: right; }
+  #spd { font-size: 56px; font-weight: bold; line-height: 1; }
+  #h-br small { font-size: 14px; color: #cfe; }
+  #gear { font-size: 30px; color: #ffcf5c; font-weight: bold; }
+  #rpm { width: 190px; height: 8px; background: #0008; border: 1px solid #fff6; margin: 6px 0 0 auto; }
+  #rpm i { display: block; height: 100%; width: 0; background: #4dffa0; }
+  #mini { right: 12px; top: 10px; width: 150px; height: 150px; background: #0007; border-radius: 8px; border: 1px solid #fff4; }
+  #msg { left: 0; right: 0; top: 28%; text-align: center; font-size: clamp(48px, 14vw, 120px); font-weight: bold; color: #ffcf5c; }
+  #sub { left: 0; right: 0; top: 14%; text-align: center; font-size: 20px; color: #4dffa0; }
+  #touch { position: fixed; left: 0; right: 0; bottom: 52px; display: none; justify-content: space-between; padding: 0 14px; pointer-events: none; z-index: 6; }
+  #touch.on { display: flex; }
+  #touch .grp { display: flex; gap: 10px; align-items: flex-end; }
+  #touch button { pointer-events: auto; width: 68px; height: 68px; padding: 0; margin: 0; border-radius: 50%; font-size: 20px; letter-spacing: 0; background: #0b1626b0; touch-action: none; }
+  #touch button.on { background: #ff9a4d; color: #000; }
+  #touch .sm { width: 54px; height: 54px; font-size: 11px; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="h-tl" class="hud"><b id="pos">1/8</b><br>LAP <span id="lap">1/3</span><br>TIME <span id="time">0:00.00</span><br><span id="best" style="font-size:13px;color:#cfe"></span></div>
+<div id="h-br" class="hud"><div id="spd">0</div><small>km/h</small> <span id="gear">N</span><div id="rpm"><i></i></div></div>
+<canvas id="mini" class="hud" width="150" height="150"></canvas>
+<div id="sub" class="hud"></div>
+<div id="msg" class="hud"></div>
+
+<div id="menu" class="screen on">
+  <h1>CAR RACING</h1>
+  <p>Realistic 3D circuit &middot; 3 laps &middot; 7 rivals</p>
+  <div class="cars" id="cars"></div>
+  <p id="loading">Loading track...</p>
+  <button class="primary" id="start" style="display:none">START RACE</button>
+  <p style="margin-top:14px;font-size:12px;color:#9fb3c8">&#8592; &#8594; / A D steer &nbsp; &#8593; / W throttle &nbsp; &#8595; / S brake &amp; reverse<br>Space handbrake (drift!) &nbsp; C camera &nbsp; R reset to track &nbsp; P pause &nbsp; M mute</p>
+</div>
+
+<div id="end" class="screen">
+  <h2 id="endTitle">FINISH</h2>
+  <p class="big" id="endPos"></p>
+  <p id="endTime"></p>
+  <p id="endBest"></p>
+  <div><button class="primary" id="again">RACE AGAIN</button></div>
+  <div><button id="change">CHANGE CAR</button></div>
+</div>
+
+<div id="pause" class="screen"><h2>PAUSED</h2><p>Press P or tap Resume</p><button class="primary" id="resume">RESUME</button></div>
+
+<div id="touch">
+  <div class="grp"><button data-k="left">&#9664;</button><button data-k="right">&#9654;</button></div>
+  <div class="grp"><button data-k="cam" class="sm">CAM</button><button data-k="hb" class="sm">DRIFT</button><button data-k="brake" class="sm">BRAKE</button><button data-k="gas">GAS</button></div>
+</div>
+
+<script type="module" src="./car.js"></script>
+</body>
+</html>
