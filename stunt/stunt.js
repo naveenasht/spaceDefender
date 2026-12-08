@@ -25,6 +25,11 @@ const THEMES = [
   { name:'Frozen Peaks',  skyT:'#7fa6d8', skyB:'#eaf4ff', far:'#c5d6ea', mid:'#a9bfd8', top:'#ffffff', fill:'#8da4bd', dark:'#6f87a1', deco:'pine',  night:false },
   { name:'Midnight Forest',skyT:'#0a0f2c',skyB:'#2b3a6b', far:'#1c2850', mid:'#14203e', top:'#2f8f5a', fill:'#3a2a24', dark:'#2a1d19', deco:'pine',  night:true  },
   { name:'Volcano Rush',  skyT:'#3a0d0d', skyB:'#d9531e', far:'#6b2418', mid:'#4a1912', top:'#5b5b5b', fill:'#3b2a2a', dark:'#2a1d1d', deco:'dead',  night:true  },
+  { name:'Autumn Ridge',  skyT:'#e07a3a', skyB:'#ffe0b0', far:'#c98a5a', mid:'#b8742f', top:'#c8782a', fill:'#7a4a2a', dark:'#5a3520', deco:'tree',  night:false },
+  { name:'Canyon Run',    skyT:'#d9663a', skyB:'#ffd7a0', far:'#b5563a', mid:'#9c4a30', top:'#d98a52', fill:'#a8502e', dark:'#7a3820', deco:'cactus',night:false },
+  { name:'Neon Night',    skyT:'#10002b', skyB:'#5a189a', far:'#3c096c', mid:'#240046', top:'#00e0b0', fill:'#1a1030', dark:'#10081f', deco:'pine',  night:true  },
+  { name:'Glacier Pass',  skyT:'#5a8fd0', skyB:'#dff0ff', far:'#a8c4e6', mid:'#8fb0d6', top:'#f4fbff', fill:'#6f8fb0', dark:'#547394', deco:'pine',  night:false },
+  { name:'Inferno Gauntlet',skyT:'#1a0000',skyB:'#c0280a', far:'#4a1008', mid:'#330c08', top:'#7a2a1a', fill:'#2a1414', dark:'#1a0c0c', deco:'dead',  night:true  },
 ];
 function buildLevel(idx) {
   let x = 0, y = 0; const pts = [[-600, 0], [0, 0]], cps = [], pits = [];
@@ -50,6 +55,16 @@ function buildLevel(idx) {
     () => { c.flat(300); c.bumps(5, 50, 14); c.jump(110, 40, 170, 0); c.flat(110); c.jump(110, 40, 190, 0); c.flat(220); c.cp(); c.box(50, 20); c.flat(80); c.box(50, 24); c.flat(140); c.hill(400, 110); c.flat(80); c.jump(120, 46, 230, 30); c.flat(200); c.cp(); c.bumps(9, 46, 18); c.flat(120); c.slope(300, -140); c.jump(130, 50, 250, 60); c.flat(180); c.cp(); c.jump(110, 42, 200, 0); c.flat(90); c.jump(110, 42, 220, 0); c.flat(440); },
     // 5 Volcano
     () => { c.flat(300); c.hill(380, 120); c.box(54, 24); c.flat(80); c.box(54, 26); c.flat(80); c.jump(130, 52, 260, 0); c.flat(180); c.cp(); c.slope(280, -160); c.bumps(5, 56, 24); c.slope(240, 190); c.jump(120, 46, 230, 40); c.flat(160); c.cp(); c.box(48, 28); c.flat(60); c.box(48, 30); c.flat(60); c.box(48, 32); c.flat(160); c.jump(140, 58, 300, 0); c.flat(140); c.cp(); c.hill(380, 130); c.jump(130, 52, 280, 20); c.flat(100); c.jump(130, 52, 300, 10); c.flat(500); },
+    // 6 Autumn
+    () => { c.flat(380); c.bumps(5, 64, 12); c.flat(160); c.cp(); c.hill(420, 90); c.flat(100); c.jump(120, 44, 200, 20); c.flat(220); c.box(60, 18); c.flat(100); c.box(60, 20); c.flat(160); c.cp(); c.slope(300, -110); c.jump(125, 48, 230, 30); c.flat(200); c.bumps(7, 56, 16); c.flat(180); c.cp(); c.hill(400, 100); c.jump(130, 50, 250, 0); c.flat(120); c.jump(120, 46, 220, 0); c.flat(450); },
+    // 7 Canyon
+    () => { c.flat(320); c.jump(120, 44, 220, 0); c.flat(120); c.jump(125, 46, 240, 20); c.flat(200); c.cp(); c.slope(260, 120); c.flat(80); c.slope(300, -170); c.box(54, 22); c.flat(100); c.box(54, 26); c.flat(160); c.cp(); c.bumps(8, 52, 17); c.flat(140); c.jump(130, 50, 270, 40); c.flat(180); c.hill(380, 120); c.cp(); c.dip(300, 60); c.jump(135, 54, 280, 10); c.flat(130); c.jump(130, 52, 290, 0); c.flat(480); },
+    // 8 Neon
+    () => { c.flat(300); c.bumps(6, 48, 15); c.jump(110, 42, 190, 0); c.flat(100); c.jump(110, 42, 210, 10); c.flat(100); c.jump(115, 44, 230, 20); c.flat(200); c.cp(); c.hill(360, 130); c.box(50, 26); c.flat(70); c.box(50, 28); c.flat(70); c.box(50, 30); c.flat(160); c.cp(); c.slope(280, -180); c.jump(130, 52, 280, 70); c.flat(160); c.bumps(8, 46, 20); c.flat(120); c.cp(); c.jump(120, 46, 240, 0); c.flat(80); c.jump(120, 46, 250, 0); c.flat(80); c.jump(125, 48, 270, 20); c.flat(460); },
+    // 9 Glacier
+    () => { c.flat(340); c.slope(420, -210); c.flat(100); c.slope(360, 190); c.cp(); c.flat(100); c.jump(125, 48, 250, 60); c.flat(220); c.slope(420, -200); c.flat(120); c.box(52, 22); c.flat(140); c.cp(); c.bumps(5, 80, 20); c.flat(140); c.slope(520, 200); c.flat(100); c.jump(130, 52, 280, -20); c.flat(200); c.cp(); c.hill(380, 130); c.jump(135, 54, 300, 0); c.flat(120); c.jump(135, 54, 300, 20); c.flat(480); },
+    // 10 Inferno
+    () => { c.flat(300); c.hill(420, 110); c.flat(100); c.box(50, 24); c.flat(80); c.box(50, 26); c.flat(80); c.jump(130, 52, 280, 0); c.flat(140); c.cp(); c.slope(260, -170); c.bumps(6, 56, 26); c.slope(240, 200); c.jump(130, 52, 280, 40); c.flat(120); c.jump(135, 54, 300, 0); c.flat(140); c.cp(); c.hill(340, 140); c.dip(300, 70); c.jump(140, 58, 310, 20); c.flat(110); c.box(48, 34); c.flat(60); c.box(48, 36); c.flat(140); c.cp(); c.jump(135, 54, 300, 10); c.flat(90); c.jump(135, 54, 310, 0); c.flat(90); c.jump(140, 56, 320, 0); c.flat(520); },
   ];
   L[idx](); c.cp(); c.flat(200); L[idx]();
   const finishX = x - 260; if (x < finishX + 300) c.flat(300);
@@ -61,7 +76,7 @@ function buildLevel(idx) {
 const keys = { gas:false, brake:false, left:false, right:false, nitro:false };
 checkOrient(); addEventListener('resize', checkOrient); addEventListener('orientationchange', () => setTimeout(checkOrient, 120));
 const SAVE = 'stuntBikeHero3D.v1';
-let save = { best: [0, 0, 0, 0, 0] };
+let save = { best: [0,0,0,0,0,0,0,0,0,0] };
 try { const s = JSON.parse(localStorage.getItem(SAVE)); if (s && Array.isArray(s.best)) save = s; } catch (e) {}
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch (e) {} };
 let mode = 'menu', sel = 0, t = 0, muted = false;
@@ -70,6 +85,7 @@ let rivals = [], phase = 'countdown', cd = 3.4, finishCount = 0;
 let nitro = 0.5, nitroOn = false, nitroFx = 0, nitroPickups = [];
 const NITRO_MULT = 1.4;
 const RIVAL_DEFS = [ { name: 'ACE', body: 0x1d6fe0, shirt: 0x9ad0ff, z: -48 }, { name: 'BOLT', body: 0x2fb344, shirt: 0xd0ffd8, z: -24 }, { name: 'DASH', body: 0x8e44ec, shirt: 0xe3ccff, z: 24 }, { name: 'FLASH', body: 0xf08a1c, shirt: 0xffe2b8, z: 48 } ];
+const NL = THEMES.length;
 const unlocked = i => i === 0 || save.best[i - 1] > 0;
 
 function ground(x) {
@@ -93,7 +109,7 @@ function spawn(x) { bike = newBikeState(x); rag = null; }
 function startLevel(i) {
   lv = buildLevel(i); sel = i; time = 0; crashes = 0; crashT = 0; lastCp = 0; winInfo = null; shake = 0;
   spawn(40); cam = { x: 40, y: ground(40) - 40 }; phase = 'countdown'; cd = 3.4; finishCount = 0; nitro = 0.5; nitroOn = false; nitroFx = 0; genNitros();
-  rivals = RIVAL_DEFS.map((d, k) => ({ ...d, b: newBikeState(40), inp: { gas: false, brake: false, left: false, right: false }, dead: false, deadT: 0, rag: null, nitro: 1, nitroOn: false, fin: 0, finT: 0, stuckT: 0, stuckX: 0, stuckN: 0, repeat: 0, lastCrashX: -9999, skill: 0.9 + lv.idx * 0.015 + k * 0.012 + Math.random() * 0.02 }));
+  rivals = RIVAL_DEFS.map((d, k) => ({ ...d, b: newBikeState(40), inp: { gas: false, brake: false, left: false, right: false }, dead: false, deadT: 0, rag: null, nitro: 1, nitroOn: false, fin: 0, finT: 0, stuckT: 0, stuckX: 0, stuckN: 0, repeat: 0, lastCrashX: -9999, skill: Math.min(1.0, 0.9 + lv.idx * 0.012) + k * 0.012 + Math.random() * 0.02 }));
   buildScene(); mode = 'play';
 }
 
@@ -307,24 +323,24 @@ addEventListener('keydown', e => {
   audioInit();
   if (e.key === 'm' || e.key === 'M') { muted = !muted; return; }
   if (mode === 'menu') {
-    if (e.key === 'ArrowLeft' || e.key === 'a') sel = (sel + 4) % 5;
-    else if (e.key === 'ArrowRight' || e.key === 'd') sel = (sel + 1) % 5;
+    if (e.key === 'ArrowLeft' || e.key === 'a') sel = (sel + NL - 1) % NL;
+    else if (e.key === 'ArrowRight' || e.key === 'd') sel = (sel + 1) % NL;
     else if (e.key === 'Enter' || e.key === ' ') menuStart();
-    else if (/^[1-5]$/.test(e.key)) { sel = +e.key - 1; menuStart(); }
+    else if (/^[1-9]$/.test(e.key)) { sel = +e.key - 1; menuStart(); }
     e.preventDefault(); return;
   }
   if (e.key === 'Escape') { mode = 'menu'; return; }
   if (e.key === 'r' || e.key === 'R') { startLevel(lv.idx); return; }
-  if (winInfo && (e.key === 'Enter' || e.key === ' ')) { if (lv.idx < 4 && winInfo.unlock) startLevel(lv.idx + 1); else mode = 'menu'; e.preventDefault(); return; }
+  if (winInfo && (e.key === 'Enter' || e.key === ' ')) { if (lv.idx < NL - 1 && winInfo.unlock) startLevel(lv.idx + 1); else mode = 'menu'; e.preventDefault(); return; }
   const k = km[e.key]; if (k) { keys[k] = true; e.preventDefault(); }
 });
 addEventListener('keyup', e => { const k = km[e.key]; if (k) keys[k] = false; });
-const cardRect = i => ({ x: 60 + i * 172, y: 170, w: 152, h: 230 });
+const cardRect = i => ({ x: 60 + (i % 5) * 172, y: 150 + Math.floor(i / 5) * 160, w: 152, h: 142 });
 function canvasPt(e) { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width, y: (e.clientY - b.top) * H / b.height }; }
 cv.addEventListener('pointerdown', e => {
   audioInit(); const p = canvasPt(e);
-  if (mode === 'menu') { for (let i = 0; i < 5; i++) { const c = cardRect(i); if (p.x > c.x && p.x < c.x + c.w && p.y > c.y && p.y < c.y + c.h) { sel = i; menuStart(); } } return; }
-  if (winInfo) { if (p.x < W / 2) startLevel(lv.idx); else if (lv.idx < 4 && winInfo.unlock) startLevel(lv.idx + 1); else mode = 'menu'; }
+  if (mode === 'menu') { for (let i = 0; i < NL; i++) { const c = cardRect(i); if (p.x > c.x && p.x < c.x + c.w && p.y > c.y && p.y < c.y + c.h) { sel = i; menuStart(); } } return; }
+  if (winInfo) { if (p.x < W / 2) startLevel(lv.idx); else if (lv.idx < NL - 1 && winInfo.unlock) startLevel(lv.idx + 1); else mode = 'menu'; }
   else if (p.x > W - 90 && p.y < 60) mode = 'menu';
 });
 document.querySelectorAll('.btn').forEach(b => {
@@ -545,7 +561,7 @@ function render3d() {
 
 function hud() {
   const rk = racers(), myPlace = rk.findIndex(r => r.me) + 1;
-  txt(lv.theme.name.toUpperCase() + `  (${lv.idx + 1}/5)`, 20, 32, 20);
+  txt(lv.theme.name.toUpperCase() + `  (${lv.idx + 1}/${NL})`, 20, 32, 20);
   txt(fmt(time), 20, 62, 30, winInfo ? '#7dff7d' : '#fff');
   txt(`CRASHES ${crashes}`, 20, 88, 16, '#ffb4b4');
   txt(String(myPlace), 20, 168, 84, myPlace === 1 ? '#ffd23f' : '#fff'); txt(ordinal(myPlace).replace(/^\d+/, '') + ' / ' + rk.length, 20 + String(myPlace).length * 50 + 6, 168, 24, '#fff');
@@ -575,27 +591,27 @@ function hud() {
     txt(['', '🥉 BRONZE', '🥈 SILVER', '🥇 GOLD'][winInfo.medal] || '', W / 2, 235, 34, '#fff', 'center');
     txt(`Time ${fmt(time)}   Crashes ${crashes}${winInfo.nb ? '   NEW BEST!' : ''}`, W / 2, 275, 22, '#cfe', 'center');
     rk.forEach((r, i) => txt(`${i + 1}. ${r.name}${r.fin ? '' : '  …'}`, W / 2, 312 + i * 22, 17, r.me ? '#ffd23f' : '#cfe', 'center'));
-    txt(winInfo.unlock ? (lv.idx < 4 ? 'Next track unlocked!' : 'All tracks cleared!') : 'Finish top 3 to unlock the next track', W / 2, 438, 20, winInfo.unlock ? '#7dff7d' : '#ffb4b4', 'center');
-    txt(MOBILE ? 'TAP LEFT: race again' : 'R / tap left: race again', W / 2 - 180, 490, 20, '#fff', 'center'); txt(lv.idx < 4 && winInfo.unlock ? (MOBILE ? 'TAP RIGHT: next track' : 'ENTER / tap right: next track') : (MOBILE ? 'TAP RIGHT: menu' : 'ENTER / tap right: menu'), W / 2 + 200, 490, 20, '#fff', 'center');
+    txt(winInfo.unlock ? (lv.idx < NL - 1 ? 'Next track unlocked!' : 'All tracks cleared!') : 'Finish top 3 to unlock the next track', W / 2, 438, 20, winInfo.unlock ? '#7dff7d' : '#ffb4b4', 'center');
+    txt(MOBILE ? 'TAP LEFT: race again' : 'R / tap left: race again', W / 2 - 180, 490, 20, '#fff', 'center'); txt(lv.idx < NL - 1 && winInfo.unlock ? (MOBILE ? 'TAP RIGHT: next track' : 'ENTER / tap right: next track') : (MOBILE ? 'TAP RIGHT: menu' : 'ENTER / tap right: menu'), W / 2 + 200, 490, 20, '#fff', 'center');
   }
 }
 function drawMenu() { noScale = true; try { drawMenu0(); } finally { noScale = false; } }
 function drawMenu0() {
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#16213e'); g.addColorStop(1, '#e0527a'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#0d1226'; ctx.beginPath(); ctx.moveTo(0, H); for (let x = 0; x <= W; x += 10) ctx.lineTo(x, H - 50 - 30 * Math.sin(x * 0.01 + t * 0.4) - 15 * Math.sin(x * 0.03)); ctx.lineTo(W, H); ctx.fill();
-  txt('STUNT BIKE RACE 3D', W / 2, 90, 60, '#ffd23f', 'center'); txt('Race 4 rivals to the flag — finish top 3 to unlock the next track', W / 2, 128, 20, '#fff', 'center');
-  for (let i = 0; i < 5; i++) {
+  txt('STUNT BIKE RACE 3D', W / 2, 90, 60, '#ffd23f', 'center'); txt('Race 4 rivals to the flag — finish top 3 to unlock the next track', W / 2, 124, 20, '#fff', 'center');
+  for (let i = 0; i < NL; i++) {
     const c = cardRect(i), th = THEMES[i], lock = !unlocked(i), s = i === sel;
     ctx.save(); ctx.translate(0, s ? -8 : 0);
     const cg = ctx.createLinearGradient(0, c.y, 0, c.y + c.h); cg.addColorStop(0, th.skyT); cg.addColorStop(0.65, th.skyB); cg.addColorStop(0.65, th.fill); cg.addColorStop(1, th.dark);
     ctx.fillStyle = cg; ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 14); ctx.fill(); ctx.lineWidth = s ? 5 : 2; ctx.strokeStyle = s ? '#ffd23f' : 'rgba(255,255,255,.5)'; ctx.stroke();
-    if (lock) { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 14); ctx.fill(); txt('🔒', c.x + c.w / 2, c.y + 110, 44, '#fff', 'center'); }
+    if (lock) { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 14); ctx.fill(); txt('🔒', c.x + c.w / 2, c.y + 78, 36, '#fff', 'center'); }
     txt(String(i + 1), c.x + 14, c.y + 36, 30, '#fff'); txt(th.name, c.x + c.w / 2, c.y + c.h - 52, 14, '#fff', 'center');
     if (!lock) { const b = save.best[i]; txt(b ? 'BEST ' + fmt(b) : 'NOT CLEARED', c.x + c.w / 2, c.y + c.h - 30, 13, '#ffe9a8', 'center'); const md = (save.medals || [])[i]; if (md) txt(['', '🥉', '🥈', '🥇'][md], c.x + c.w - 26, c.y + 34, 24, '#fff', 'center'); }
     ctx.restore();
   }
-  txt(MOBILE ? 'Tap a track to race!' : '← → choose   ENTER / click to ride   1-5 quick start   M mute', W / 2, 460, 18, '#fff', 'center');
-  if (Math.floor(t * 2) % 2 === 0) txt('Podium finish (top 3) unlocks the next track', W / 2, 495, 18, '#ffd23f', 'center');
+  txt(MOBILE ? 'Tap a track to race!' : '← → choose   ENTER / click to ride   1-9 quick start   M mute', W / 2, 484, 18, '#fff', 'center');
+  if (Math.floor(t * 2) % 2 === 0) txt('Podium finish (top 3) unlocks the next track', W / 2, 514, 18, '#ffd23f', 'center');
 }
 function render() { if (mode === 'menu') drawMenu(); else { render3d(); ctx.clearRect(0, 0, W, H); hud(); } }
 
@@ -611,7 +627,7 @@ function frame(now) {
   render(); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__hero = { scene, camera, get nitro() { return nitro; }, get pickups() { return nitroPickups.filter(n => n.got).length + '/' + nitroPickups.length; }, dbg: () => [camera.position.toArray().map(v=>v|0), camLook.toArray().map(v=>v|0), frameVec().mx|0, -frameVec().my|0, cam.x|0, cam.y|0], g: x => ground(x), slope: x => slopeAt(x), sim(sec, pilot) { for (let i = 0; i < sec * 60; i++) { pilot(); update(1 / 60); if (winInfo) break; } }, keys, start: i => startLevel(i), get mode() { return mode; }, get win() { return winInfo; }, get crashes() { return crashes; },
+window.__hero = { scene, camera, rv: () => rivals.map(r => [r.fin, r.b.r.x | 0]), get nitro() { return nitro; }, get pickups() { return nitroPickups.filter(n => n.got).length + '/' + nitroPickups.length; }, dbg: () => [camera.position.toArray().map(v=>v|0), camLook.toArray().map(v=>v|0), frameVec().mx|0, -frameVec().my|0, cam.x|0, cam.y|0], g: x => ground(x), slope: x => slopeAt(x), sim(sec, pilot) { for (let i = 0; i < sec * 60; i++) { pilot(); update(1 / 60); if (winInfo) break; } }, keys, start: i => startLevel(i), get mode() { return mode; }, get win() { return winInfo; }, get crashes() { return crashes; },
   get mx() { return bike ? frameVec().mx : 0; }, get my() { return bike ? frameVec().my : 0; }, get ang() { return bike ? frameVec().ang : 0; }, get fin() { return lv ? lv.finishX : 0; }, get dead() { return bike && bike.dead; }, get time() { return time; },
   get air() { return bike && !bike.r.c && !bike.f.c; } };
 })();
