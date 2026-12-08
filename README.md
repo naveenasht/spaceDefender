@@ -93,3 +93,6 @@ Downtown: a cluster of ~20 glass skyscrapers (110–330 m; slabs, stepped, round
 The Manor: a walled estate south-west of the ring road (follow the avenue from the ring's south-west side to the gate marked THE MANOR). It has a roundabout with a fountain, a pool, a garage with two cars and a two-storey mansion you can walk through, including a grand staircase you walk up (no lift needed).
 
 Mansion spawn: press `H` (or tap 🏠) to appear in the mansion foyer, or open the page with `#mansion` at the end of the URL. Your vehicle is parked on the drive outside; press `F` next to it to get back in.
+
+### The Manor (bigger, with a basement)
+The mansion is now 68 × 40 m over three levels: a basement (cinema, wine cellar, gym, games room, indoor pool, server room), a ground floor (foyer with grand staircase, living, dining, ballroom, library, kitchen, pantry) and a first floor (bedrooms and a study). Press **H** to spawn in the foyer; the basement stairs are in the ground-floor east wing.

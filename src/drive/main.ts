@@ -238,7 +238,8 @@ interface Enterable {
   walls: Box2[][]; // local-space collision boxes per floor
   group: THREE.Group;
   noLift?: boolean;
-  stairs?: { x0: number; x1: number; z0: number; z1: number; zb: number; zt: number };
+  g?: number; // index of the ground floor (basement below it)
+  stairs?: { x0: number; x1: number; z0: number; z1: number; zLow: number; zHigh: number; lower: number; upper: number }[];
 }
 const enterables: Enterable[] = [];
 const solids: { minX: number; maxX: number; minZ: number; maxZ: number; fence?: boolean }[] = [];
@@ -680,161 +681,234 @@ function roadBetween(ax: number, az: number, bx: number, bz: number, w: number, 
 }
 
 function makeMansion(cx: number, cz: number, nx: number, nz: number) {
-  const W = 44, D = 30, F = 2, H = F * FLOOR_H;
+  const W = 68, D = 40, F = 3, G = 1, H = 8; // levels: 0 basement, 1 ground, 2 first floor
   const theta = Math.atan2(nx, nz);
   const g = new THREE.Group();
   g.position.set(cx, 0, cz); g.rotation.y = theta;
   scene.add(g);
   const cream = 0xf0e6d0;
-  const walls: Box2[][] = [[], []];
+  const LY = (k: number) => floorY(k - G); // local height of level k's floor
+  const walls: Box2[][] = [[], [], []];
+  const conc = new THREE.MeshStandardMaterial({ color: 0x8d8b84, roughness: 0.95, side: THREE.DoubleSide });
+  const feltMat = mat(0x1b6b3a, 0.9);
+  const screenMat = new THREE.MeshStandardMaterial({ color: 0x223344, emissive: 0x7fb0ff, emissiveIntensity: 1.3 });
 
-  // --- shell with real window openings; 4 m double-door gap on the front
+  // --- shell: cream walls with real window openings above ground, concrete below; 4 m double-door gap
   wallPlane(g, W, H, 0, H / 2, -D / 2, 0, true, cream);
   wallPlane(g, D, H, -W / 2, H / 2, 0, Math.PI / 2, true, cream);
   wallPlane(g, D, H, W / 2, H / 2, 0, Math.PI / 2, true, cream);
-  wallPlane(g, 20, FLOOR_H, -12, FLOOR_H / 2, D / 2, 0, true, cream);
-  wallPlane(g, 20, FLOOR_H, 12, FLOOR_H / 2, D / 2, 0, true, cream);
+  wallPlane(g, 32, FLOOR_H, -18, FLOOR_H / 2, D / 2, 0, true, cream);
+  wallPlane(g, 32, FLOOR_H, 18, FLOOR_H / 2, D / 2, 0, true, cream);
   wallPlane(g, 4, 0.8, 0, 3.6, D / 2, 0, false, cream);
   wallPlane(g, W, FLOOR_H, 0, FLOOR_H * 1.5, D / 2, 0, true, cream);
+  for (const [len, x, z, ry] of [[W, 0, -D / 2, 0], [D, -W / 2, 0, Math.PI / 2], [D, W / 2, 0, Math.PI / 2], [W, 0, D / 2, 0]] as number[][]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, FLOOR_H), conc);
+    m.position.set(x, -FLOOR_H / 2, z); m.rotation.y = ry; g.add(m);
+  }
   for (let k = 0; k < F; k++) {
     walls[k].push(
       { x0: -W / 2 - 0.3, x1: W / 2 + 0.3, z0: -D / 2 - 0.3, z1: -D / 2 + 0.15 },
       { x0: -W / 2 - 0.3, x1: -W / 2 + 0.15, z0: -D / 2, z1: D / 2 },
       { x0: W / 2 - 0.15, x1: W / 2 + 0.3, z0: -D / 2, z1: D / 2 },
     );
-    if (k === 0) walls[0].push({ x0: -W / 2 - 0.3, x1: -2, z0: D / 2 - 0.15, z1: D / 2 + 0.3 }, { x0: 2, x1: W / 2 + 0.3, z0: D / 2 - 0.15, z1: D / 2 + 0.3 });
-    else walls[1].push({ x0: -W / 2 - 0.3, x1: W / 2 + 0.3, z0: D / 2 - 0.15, z1: D / 2 + 0.3 });
+    if (k === 1) walls[1].push({ x0: -W / 2 - 0.3, x1: -2, z0: D / 2 - 0.15, z1: D / 2 + 0.3 }, { x0: 2, x1: W / 2 + 0.3, z0: D / 2 - 0.15, z1: D / 2 + 0.3 });
+    else walls[k].push({ x0: -W / 2 - 0.3, x1: W / 2 + 0.3, z0: D / 2 - 0.15, z1: D / 2 + 0.3 });
   }
 
-  // --- slabs (first floor has a stairwell opening)
+  // --- slabs: basement floor, ground (opening for the basement stairs), first floor (opening for the grand stairs), roof
   const mkFloor = (w: number, d: number) => {
     const t = woodTex.clone(); t.needsUpdate = true; t.repeat.set(w / 3, d / 3);
     return new THREE.MeshStandardMaterial({ map: t, roughness: 0.45 });
   };
   const slabPiece = (w: number, d: number, x: number, z: number, k: number, top?: THREE.Material) => {
     const m = new THREE.Mesh(unitBox, [plainWall, plainWall, top ?? mkFloor(w, d), ceilMat, plainWall, plainWall]);
-    m.scale.set(w, 0.3, d); m.position.set(x, k * FLOOR_H + SLAB_TOP - 0.15, z);
+    m.scale.set(w, 0.3, d); m.position.set(x, LY(k) - 0.15, z);
     m.receiveShadow = true; m.castShadow = true; g.add(m);
   };
-  slabPiece(W + 0.5, D + 0.5, 0, 0, 0);
-  slabPiece(W + 0.5, D + 0.5, 0, 0, 2, roofMat);
-  const ox0 = -3.2, ox1 = 3.2, oz0 = -12, oz1 = -2; // stairwell opening
-  slabPiece(W / 2 + 0.25 + ox0, D + 0.5, (-W / 2 - 0.25 + ox0) / 2, 0, 1);
-  slabPiece(W / 2 + 0.25 - ox1, D + 0.5, (W / 2 + 0.25 + ox1) / 2, 0, 1);
-  slabPiece(ox1 - ox0, D / 2 + 0.25 - oz1, 0, (oz1 + D / 2 + 0.25) / 2, 1);
-  slabPiece(ox1 - ox0, oz0 + D / 2 + 0.25, 0, (-D / 2 - 0.25 + oz0) / 2, 1);
+  const SX0 = -W / 2 - 0.25, SX1 = W / 2 + 0.25, SZ0 = -D / 2 - 0.25, SZ1 = D / 2 + 0.25;
+  const slabWithHole = (k: number, hx0: number, hx1: number, hz0: number, hz1: number) => {
+    slabPiece(hx0 - SX0, SZ1 - SZ0, (SX0 + hx0) / 2, (SZ0 + SZ1) / 2, k);
+    slabPiece(SX1 - hx1, SZ1 - SZ0, (hx1 + SX1) / 2, (SZ0 + SZ1) / 2, k);
+    slabPiece(hx1 - hx0, SZ1 - hz1, (hx0 + hx1) / 2, (hz1 + SZ1) / 2, k);
+    slabPiece(hx1 - hx0, hz0 - SZ0, (hx0 + hx1) / 2, (SZ0 + hz0) / 2, k);
+  };
+  slabPiece(SX1 - SX0, SZ1 - SZ0, 0, 0, 0);
+  const BX0 = 4.6, BX1 = 8.2;
+  slabWithHole(1, BX0, BX1, -11, -3);
+  slabWithHole(2, -3.2, 3.2, -15, -3);
+  slabPiece(SX1 - SX0, SZ1 - SZ0, 0, 0, 3, roofMat);
 
-  // --- partitions: foyer in the middle, four rooms per floor, 3 m doorways
+  // --- partitions: central hall, three rooms per wing on every level
   const part = (k: number, x0: number, x1: number, z0: number, z1: number) => {
-    const y0 = floorY(k);
     const m = new THREE.Mesh(unitBox, creamMat);
-    m.scale.set(x1 - x0, FLOOR_H - 0.35, z1 - z0); m.position.set((x0 + x1) / 2, y0 + (FLOOR_H - 0.35) / 2, (z0 + z1) / 2);
+    m.scale.set(x1 - x0, FLOOR_H - 0.35, z1 - z0); m.position.set((x0 + x1) / 2, LY(k) + (FLOOR_H - 0.35) / 2, (z0 + z1) / 2);
     m.castShadow = m.receiveShadow = true; g.add(m);
     walls[k].push({ x0, x1, z0, z1 });
   };
   for (let k = 0; k < F; k++) {
-    for (const sx of [-7, 7]) for (const [a, b] of [[-15, -9], [-6, 6], [9, 15]] as [number, number][]) part(k, sx - 0.15, sx + 0.15, a, b);
-    part(k, -22, -7, -0.15, 0.15); part(k, 7, 22, -0.15, 0.15);
+    for (const sx of [-9, 9]) for (const [a, b] of [[-20, -15], [-12, -1.5], [1.5, 12], [15, 20]] as [number, number][]) part(k, sx - 0.15, sx + 0.15, a, b);
+    for (const sz of [-7, 7]) { part(k, -W / 2, -9, sz - 0.15, sz + 0.15); part(k, 9, W / 2, sz - 0.15, sz + 0.15); }
   }
 
-  // --- grand staircase (walkable ramp, see stepWalker) with rails
-  const y0 = floorY(0);
+  // --- grand staircase (ground -> first floor)
   for (let i = 0; i < 20; i++) {
     const h = 0.2 * (i + 1);
-    const st = new THREE.Mesh(unitBox, marble); st.scale.set(6, h, 0.5); st.position.set(0, y0 + h / 2, -2 - 0.5 * (i + 0.5));
+    const st = new THREE.Mesh(unitBox, marble); st.scale.set(6, h, 0.6); st.position.set(0, LY(1) + h / 2, -3 - 0.6 * (i + 0.5));
     st.castShadow = st.receiveShadow = true; g.add(st);
   }
   for (const sx of [-1, 1]) {
-    const rail = new THREE.Mesh(unitBox, darkWood); rail.scale.set(0.2, 0.9, 10); rail.position.set(sx * 3.2, y0 + 2.4, -7);
-    rail.rotation.x = -Math.atan2(4, 10) * 0; g.add(rail);
-    walls[0].push({ x0: sx * 3.2 - 0.2, x1: sx * 3.2 + 0.2, z0: -12, z1: -2 });
-    walls[1].push({ x0: sx * 3.2 - 0.2, x1: sx * 3.2 + 0.2, z0: -12, z1: -2 });
+    const rail = new THREE.Mesh(unitBox, darkWood); rail.scale.set(0.2, 0.9, 12); rail.position.set(sx * 3.2, LY(1) + 2.4, -9); g.add(rail);
+    for (const k of [1, 2]) walls[k].push({ x0: sx * 3.2 - 0.2, x1: sx * 3.2 + 0.2, z0: -15, z1: -3 });
   }
-  walls[1].push({ x0: -3.4, x1: 3.4, z0: -2.2, z1: -1.8 });
+  walls[2].push({ x0: -3.4, x1: 3.4, z0: -3.2, z1: -2.8 });
+  // --- basement staircase (ground -> basement), beside the foyer
+  for (let i = 0; i < 19; i++) {
+    const top = LY(1) - 0.2 * (i + 1), h = top - LY(0);
+    const st = new THREE.Mesh(unitBox, marble); st.scale.set(3.2, h, 0.4); st.position.set(6.4, LY(0) + h / 2, -3 - 0.4 * (i + 0.5));
+    st.receiveShadow = true; g.add(st);
+  }
+  for (const [x0, x1] of [[BX0 - 0.2, BX0 + 0.2], [BX1 - 0.2, BX1 + 0.2]]) {
+    const rail = new THREE.Mesh(unitBox, darkWood); rail.scale.set(0.2, 0.9, 8); rail.position.set((x0 + x1) / 2, LY(1) + 0.55, -7); g.add(rail);
+    for (const k of [0, 1]) walls[k].push({ x0, x1, z0: -11, z1: -3 });
+  }
+  walls[1].push({ x0: BX0 - 0.2, x1: BX1 + 0.2, z0: -11.2, z1: -10.8 });
 
-  // --- furniture helper (axis-aligned, collides)
+  // --- furniture helpers (axis-aligned, collide)
   const item = (k: number, w: number, h: number, d: number, m: THREE.Material, x: number, z: number, y = 0, collide = true) => {
     const mesh = new THREE.Mesh(unitBox, m);
-    mesh.scale.set(w, h, d); mesh.position.set(x, floorY(k) + y + h / 2, z); mesh.castShadow = false; g.add(mesh);
+    mesh.scale.set(w, h, d); mesh.position.set(x, LY(k) + y + h / 2, z); g.add(mesh);
     if (collide) walls[k].push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
   };
   const plant = (k: number, x: number, z: number) => {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.24, 0.55, 10), potMat); pot.position.set(x, floorY(k) + 0.28, z); g.add(pot);
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), leafMat2); leaf.position.set(x, floorY(k) + 1.15, z); g.add(leaf);
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.24, 0.55, 10), potMat); pot.position.set(x, LY(k) + 0.28, z); g.add(pot);
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), leafMat2); leaf.position.set(x, LY(k) + 1.15, z); g.add(leaf);
     walls[k].push({ x0: x - 0.45, x1: x + 0.45, z0: z - 0.45, z1: z + 0.45 });
   };
   const chandelier = (k: number, x: number, z: number) => {
-    const s = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), panelMat); s.position.set(x, floorY(k) + 3.2, z); g.add(s);
-    const r = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.07, 6, 20), goldMat); r.rotation.x = Math.PI / 2; r.position.set(x, floorY(k) + 3.0, z); g.add(r);
-    const panel = new THREE.Mesh(unitBox, panelMat); panel.scale.set(1.4, 0.06, 1.4); panel.position.set(x, floorY(k) + 3.86, z); g.add(panel);
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), panelMat); s.position.set(x, LY(k) + 3.2, z); g.add(s);
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.07, 6, 20), goldMat); r.rotation.x = Math.PI / 2; r.position.set(x, LY(k) + 3.0, z); g.add(r);
+    const panel = new THREE.Mesh(unitBox, panelMat); panel.scale.set(1.4, 0.06, 1.4); panel.position.set(x, LY(k) + 3.86, z); g.add(panel);
+  };
+  const barrel = (x: number, z: number) => {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.1, 14), darkWood); b.position.set(x, LY(0) + 0.55, z); g.add(b);
+    walls[0].push({ x0: x - 0.6, x1: x + 0.6, z0: z - 0.6, z1: z + 0.6 });
+  };
+  const bed = (k: number, x: number, z: number, headX: number) => {
+    item(k, 2.4, 0.55, 2.2, furn[1], x, z); item(k, 0.25, 1.4, 2.4, darkWood, headX, z);
+    item(k, 0.7, 0.55, 0.7, darkWood, x, z - 1.9); item(k, 0.7, 0.55, 0.7, darkWood, x, z + 1.9);
   };
   const [sofa, sofa2, sofa3] = [furn[0], furn[1], furn[4]];
 
-  // ground floor — foyer
-  item(0, 3.2, 0.02, 14, rugMat, 0, 8, 0, false);
-  plant(0, -5.5, 13.5); plant(0, 5.5, 13.5); plant(0, -5.5, -13.5); plant(0, 5.5, -13.5);
-  chandelier(0, 0, 7); chandelier(0, 0, -8);
-  // living room (front-left)
-  item(0, 1.4, 1.5, 5, stoneMat, -21.2, 7.5); item(0, 1.8, 0.15, 5.4, darkWood, -21.0, 7.5, 1.5, false);
-  item(0, 9, 0.02, 5.5, rugMat, -14.5, 8, 0, false);
-  item(0, 3.4, 0.5, 1.1, sofa, -14.5, 11.6); item(0, 3.4, 0.6, 0.28, sofa, -14.5, 12.1, 0.5, false);
-  item(0, 3.4, 0.5, 1.1, sofa2, -14.5, 4.4); item(0, 3.4, 0.6, 0.28, sofa2, -14.5, 3.9, 0.5, false);
-  item(0, 2, 0.4, 1, darkWood, -14.5, 8); item(0, 1, 0.55, 1, sofa3, -19, 8); plant(0, -8.2, 14); plant(0, -8.2, 1);
-  chandelier(0, -14.5, 7.5);
-  // dining room (back-left)
-  item(0, 9, 0.8, 1.6, darkWood, -14.5, -7.5);
-  for (const sx of [-3.2, -1.1, 1.1, 3.2]) for (const sz of [-1.5, 1.5]) item(0, 0.55, 0.95, 0.55, sofa3, -14.5 + sx, -7.5 + sz);
-  item(0, 3, 1.1, 0.5, darkWood, -14.5, -14.5); plant(0, -20.5, -13.8); plant(0, -8.2, -1.5);
-  chandelier(0, -14.5, -7.5);
-  // library (front-right)
-  for (const z of [3.8, 11]) item(0, 0.6, 2.6, 6.2, darkWood, 21.3, z);
-  item(0, 8, 2.6, 0.6, darkWood, 14.5, 14.2);
-  item(0, 2.3, 0.8, 1.1, darkWood, 14, 3.4); item(0, 0.6, 0.9, 0.6, sofa, 14, 4.7);
-  item(0, 1.2, 0.5, 1.2, furn[3], 12.5, 9.5); item(0, 1.2, 0.5, 1.2, furn[3], 16.5, 9.5); item(0, 5, 0.02, 3.5, rugMat, 14.5, 9.5, 0, false);
-  const globe = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 10), goldMat); globe.position.set(14.7, floorY(0) + 1.05, 3.4); g.add(globe);
-  chandelier(0, 14.5, 7.5);
-  // kitchen (back-right)
-  item(0, 13, 0.95, 0.75, graniteMat, 14.5, -14.4); item(0, 4.2, 0.95, 1.6, graniteMat, 14.5, -8);
-  item(0, 1.1, 2.1, 0.95, metalMat, 21.3, -4);
-  for (const sx of [-1.3, 0, 1.3]) item(0, 0.5, 0.75, 0.5, furn[5], 14.5 + sx, -6.1);
-  chandelier(0, 14.5, -7.5);
+  // GROUND FLOOR — foyer, living room, dining room, ballroom, library, kitchen, pantry
+  item(1, 4, 0.02, 20, rugMat, 0, 10, 0, false);
+  for (const [px, pz] of [[-7.5, 18.5], [7.5, 18.5], [-7.5, -18.5], [7.5, -18.5]]) plant(1, px, pz);
+  chandelier(1, 0, 13); chandelier(1, 0, 1);
+  item(1, 1.4, 1.6, 6, stoneMat, -33.2, 13.5); item(1, 1.8, 0.15, 6.4, darkWood, -33, 13.5, 1.6, false);
+  item(1, 10, 0.02, 8, rugMat, -24, 13.5, 0, false);
+  item(1, 4.2, 0.5, 1.2, sofa, -24, 18.4); item(1, 4.2, 0.6, 0.28, sofa, -24, 18.95, 0.5, false);
+  item(1, 4.2, 0.5, 1.2, sofa2, -24, 8.6); item(1, 4.2, 0.6, 0.28, sofa2, -24, 8.05, 0.5, false);
+  item(1, 2.6, 0.4, 1.2, darkWood, -24, 13.5); item(1, 1.1, 0.55, 1.1, sofa3, -29.5, 13.5); item(1, 1.1, 0.55, 1.1, sofa3, -18.5, 13.5);
+  for (const [px, pz] of [[-10.5, 19], [-10.5, 8], [-33, 19], [-33, 8]]) plant(1, px, pz);
+  chandelier(1, -29, 13.5); chandelier(1, -19, 13.5);
+  item(1, 12, 0.8, 1.8, darkWood, -21.5, 0);
+  for (let i = 0; i < 6; i++) for (const sz of [-1.6, 1.6]) item(1, 0.6, 0.95, 0.6, sofa3, -26.5 + i * 2, sz);
+  item(1, 6, 1.1, 0.6, darkWood, -21.5, -6.4); plant(1, -33, 6); plant(1, -10.5, -6);
+  chandelier(1, -27, 0); chandelier(1, -16, 0);
+  item(1, 2.4, 0.9, 1.5, graniteMat, -30, -13.5); item(1, 2.2, 0.08, 1.1, graniteMat, -30, -13.5, 0.9, false);
+  for (const bxx of [-31, -26, -21, -16]) item(1, 2.6, 0.5, 0.7, sofa2, bxx, -19.3);
+  plant(1, -33, -8); plant(1, -10.5, -8); plant(1, -10.5, -19);
+  chandelier(1, -28, -13.5); chandelier(1, -21.5, -13.5); chandelier(1, -15, -13.5);
+  for (const z of [8.9, 12.3, 15.7]) item(1, 0.6, 2.8, 3.4, darkWood, 33.3, z);
+  item(1, 14, 2.8, 0.6, darkWood, 22, 19.4);
+  item(1, 2.8, 0.8, 1.2, darkWood, 15, 9.2); item(1, 0.6, 0.9, 0.6, sofa, 15, 10.4);
+  item(1, 1.3, 0.55, 1.3, furn[3], 24, 13); item(1, 1.3, 0.55, 1.3, furn[3], 28, 13); item(1, 6, 0.02, 4, rugMat, 26, 13, 0, false);
+  const globe = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 10), goldMat); globe.position.set(15.7, LY(1) + 1.05, 9.2); g.add(globe);
+  chandelier(1, 21.5, 13.5);
+  item(1, 18, 0.95, 0.7, graniteMat, 21.5, 6.3); item(1, 0.7, 0.95, 10, graniteMat, 33.3, 0);
+  item(1, 6, 0.95, 1.8, graniteMat, 22, 0); for (let i = 0; i < 4; i++) item(1, 0.5, 0.75, 0.5, furn[5], 19.5 + i * 1.7, 1.9);
+  item(1, 1.2, 2.1, 1, metalMat, 32.9, -5.5);
+  chandelier(1, 15, 0); chandelier(1, 22, 0); chandelier(1, 28, 0);
+  item(1, 18, 2.2, 0.6, darkWood, 21.5, -19.4); item(1, 0.6, 2.2, 10, darkWood, 33.3, -13.5);
+  for (const [px, pz] of [[15, -12], [17, -14], [26, -12]]) item(1, 1.2, 1, 1.2, darkWood, px, pz);
+  chandelier(1, 21.5, -13.5);
 
-  // first floor
-  chandelier(1, 0, 8); chandelier(1, 0, -8);
-  plant(1, -5.5, 13.5); plant(1, 5.5, 13.5); plant(1, 5.5, -13.5);
-  const bed = (x: number, z: number, headX: number) => {
-    item(1, 2.4, 0.55, 2.2, sofa2, x, z); item(1, 0.25, 1.4, 2.4, darkWood, headX, z); item(1, 0.7, 0.55, 0.7, darkWood, x, z - 1.9); item(1, 0.7, 0.55, 0.7, darkWood, x, z + 1.9);
-  };
-  bed(-19.4, 8, -20.8); item(1, 3.2, 2.2, 0.7, darkWood, -12, 0.7); item(1, 6, 0.02, 4, rugMat, -14, 8, 0, false); chandelier(1, -14.5, 7.5);
-  bed(-19.4, -8, -20.8); item(1, 1.8, 0.8, 0.9, darkWood, -11, -14); chandelier(1, -14.5, -7.5);
-  bed(19.4, 8, 20.8); item(1, 1.8, 0.8, 0.9, darkWood, 11, 14); chandelier(1, 14.5, 7.5);
-  bed(19.4, -8, 20.8); item(1, 3.2, 2.2, 0.7, darkWood, 12, -0.7); chandelier(1, 14.5, -7.5);
+  // FIRST FLOOR — landing and six bedrooms/studies
+  chandelier(2, 0, 13); chandelier(2, 0, 1);
+  item(2, 6, 0.5, 1, sofa, 0, 17); plant(2, -7.5, 18.5); plant(2, 7.5, 18.5); plant(2, -7.5, -18.5); plant(2, 7.5, -18.5);
+  bed(2, -31, 13.5, -33.2); item(2, 8, 0.02, 6, rugMat, -24, 13.5, 0, false);
+  for (const wx of [-28, -23, -18]) item(2, 3.4, 2.4, 0.7, darkWood, wx, 19.5);
+  item(2, 3.4, 0.5, 1.1, sofa, -20, 9); item(2, 1.8, 0.8, 0.8, darkWood, -12, 19.4); chandelier(2, -24, 13.5);
+  bed(2, -31, 0, -33.2); item(2, 3.4, 2.4, 0.7, darkWood, -20, 6.4); item(2, 2.4, 0.8, 1.1, darkWood, -14, -6.3); chandelier(2, -22, 0);
+  bed(2, -31, -13.5, -33.2); item(2, 3.4, 2.4, 0.7, darkWood, -20, -7.6); item(2, 2.4, 0.8, 1.1, darkWood, -14, -19.3); chandelier(2, -22, -13.5);
+  bed(2, 31, 13.5, 33.2); for (const wx of [20, 25]) item(2, 3.4, 2.4, 0.7, darkWood, wx, 19.5);
+  item(2, 7, 0.02, 5, rugMat, 24, 13.5, 0, false); chandelier(2, 22, 13.5);
+  item(2, 3, 0.8, 1.3, darkWood, 24, 0); item(2, 0.6, 0.9, 0.6, sofa, 24, 1.4);
+  for (const z of [-4, -1, 2]) item(2, 0.6, 2.8, 2.6, darkWood, 33.3, z);
+  item(2, 3.4, 0.5, 1.1, sofa3, 16, -5); chandelier(2, 22, 0);
+  bed(2, 31, -13.5, 33.2); item(2, 3.4, 2.4, 0.7, darkWood, 20, -19.4); chandelier(2, 22, -13.5);
 
-  // --- exterior: portico, steps, roof, chimneys
-  const ZP = D / 2 + 3.5;
-  for (const sx of [-6.5, -3.5, 3.5, 6.5]) {
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 5.4, 14), marble); col.position.set(sx, 2.8, ZP + 1.6); col.castShadow = true; g.add(col);
-    walls[0].push({ x0: sx - 0.5, x1: sx + 0.5, z0: ZP + 1.1, z1: ZP + 2.1 });
+  // BASEMENT — cinema, wine cellar, gym, games room, indoor pool, server room
+  item(0, 3, 0.02, 36, rugMat, 0, 0, 0, false);
+  chandelier(0, 0, 14); chandelier(0, 0, 4); chandelier(0, 0, -14);
+  const scr = new THREE.Mesh(unitBox, screenMat); scr.scale.set(0.2, 6, 11); scr.position.set(-33.6, LY(0) + 3.3, 13.5); g.add(scr);
+  for (const sx of [-14, -18, -22]) for (const sz of [9.5, 11.8, 14.2, 16.5]) item(0, 1.2, 1, 1.3, furn[0], sx, sz);
+  chandelier(0, -24, 13.5);
+  item(0, 25, 2.4, 0.8, darkWood, -21.5, -6.4); item(0, 25, 2.4, 0.8, darkWood, -21.5, 6.4); item(0, 0.8, 2.4, 10, darkWood, -33.5, 0);
+  item(0, 3.2, 0.9, 1.6, darkWood, -21, 0); for (const sz of [-1.6, 1.6]) item(0, 0.5, 0.7, 0.5, furn[5], -21, sz);
+  barrel(-12, 3.5); barrel(-12, -3.5); barrel(-12, 0); chandelier(0, -24, 0); chandelier(0, -15, 0);
+  for (const tx of [-30, -27, -24, -21]) item(0, 0.9, 1.3, 2.2, metalMat, tx, -18.4);
+  item(0, 2.4, 0.5, 1, darkWood, -16, -13); item(0, 6, 1.4, 0.7, metalMat, -22, -7.9); item(0, 10, 0.02, 6, graniteMat, -22, -13, 0, false);
+  chandelier(0, -25, -13.5); chandelier(0, -16, -13.5);
+  item(0, 3.8, 0.9, 2.1, feltMat, 20, 13.5); item(0, 4.2, 0.25, 2.5, darkWood, 20, 13.5, 0.65, false);
+  item(0, 12, 1.1, 0.9, darkWood, 24, 19.2); for (let i = 0; i < 5; i++) item(0, 0.5, 0.8, 0.5, furn[5], 19 + i * 2, 17.9);
+  for (const [i, z] of [[0, 9], [1, 11], [2, 13]]) { item(0, 1, 2, 0.9, furn[i], 33.2, z); item(0, 0.05, 0.7, 0.6, screenMat, 32.7, z, 1.1, false); }
+  item(0, 3.4, 0.5, 1.1, sofa, 14, 9); chandelier(0, 22, 13.5); chandelier(0, 14, 13.5);
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(18, 8), waterMat); pool.rotation.x = -Math.PI / 2; pool.position.set(22, LY(0) + 0.13, 0); g.add(pool);
+  for (const [px, pz, pw, pd] of [[22, 4.2, 18.8, 0.4], [22, -4.2, 18.8, 0.4], [12.8, 0, 0.4, 8.8], [31.2, 0, 0.4, 8.8]]) item(0, pw, 0.14, pd, creamMat, px, pz, 0, false);
+  walls[0].push({ x0: 12.9, x1: 31.1, z0: -4.1, z1: 4.1 });
+  for (const px of [16, 22, 28]) item(0, 2, 0.4, 0.8, creamMat, px, 5.8); item(0, 2, 0.4, 0.8, creamMat, 16, -5.8);
+  chandelier(0, 22, 5.8); chandelier(0, 14, 0);
+  for (let px = 14; px <= 32; px += 3) { item(0, 1.1, 2.2, 0.9, metalMat, px, -19.4); const gl = new THREE.Mesh(unitBox, liftGlow); gl.scale.set(0.7, 0.1, 0.05); gl.position.set(px, LY(0) + 1.6, -18.9); g.add(gl); }
+  item(0, 1.6, 1.8, 1.6, metalMat, 33, -13.5); item(0, 1.2, 1, 1.2, darkWood, 15, -12); item(0, 1.2, 1, 1.2, darkWood, 17.2, -13.4);
+  chandelier(0, 22, -13.5); chandelier(0, 14, -13.5);
+
+  // --- exterior: portico, steps, roof, chimneys, corner turrets
+  const ZP = D / 2 + 6.4;
+  for (const sx of [-13, -9, -5, 5, 9, 13]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 5.4, 16), marble); col.position.set(sx, 2.8, ZP); col.castShadow = true; g.add(col);
+    walls[1].push({ x0: sx - 0.6, x1: sx + 0.6, z0: ZP - 0.6, z1: ZP + 0.6 });
   }
-  bx(g, 16, 0.5, 7.5, creamMat, 0, 5.7, D / 2 + 3.75, true);
-  for (let i = 0; i < 3; i++) bx(g, 15 - i * 0.6, 0.12, 1.2, stoneMat, 0, 0.14 - i * 0.04, D / 2 + 7.5 + i * 0.1 - 0.4 + i * 0.6 - 0.8);
+  bx(g, 30, 0.5, 8.5, creamMat, 0, 5.7, D / 2 + 4.25, true);
+  for (let i = 0; i < 3; i++) bx(g, 28 - i * 0.8, 0.12, 1.2, stoneMat, 0, 0.14 - i * 0.04, D / 2 + 8.2 + i * 0.5);
   for (const sx of [-2.8, 2.8]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.5, 0.3), lampMat); l.position.set(sx, 2.8, D / 2 + 0.25); g.add(l); }
   const prof = new THREE.Shape();
-  prof.moveTo(-(D / 2 + 1.4), 0); prof.lineTo(D / 2 + 1.4, 0); prof.lineTo(0, 6); prof.closePath();
-  const roofGeo = new THREE.ExtrudeGeometry(prof, { depth: W + 2, bevelEnabled: false });
-  roofGeo.translate(0, 0, -(W + 2) / 2);
+  prof.moveTo(-(D / 2 + 1.6), 0); prof.lineTo(D / 2 + 1.6, 0); prof.lineTo(0, 8); prof.closePath();
+  const roofGeo = new THREE.ExtrudeGeometry(prof, { depth: W + 3, bevelEnabled: false });
+  roofGeo.translate(0, 0, -(W + 3) / 2);
   const roof = new THREE.Mesh(roofGeo, roofSlate); roof.rotation.y = Math.PI / 2; roof.position.y = H + 0.3; roof.castShadow = roof.receiveShadow = true; g.add(roof);
-  for (const [chx, chz] of [[-14, -4], [15, 5]]) bx(g, 1.8, 6, 1.8, stoneMat, chx, H + 4, chz, true);
-  // pediment over the portico
-  const ped = new THREE.Shape(); ped.moveTo(-8, 0); ped.lineTo(8, 0); ped.lineTo(0, 3.4); ped.closePath();
-  const pedGeo = new THREE.ExtrudeGeometry(ped, { depth: 0.6, bevelEnabled: false });
-  const pedMesh = new THREE.Mesh(pedGeo, creamMat); pedMesh.position.set(0, 5.95, D / 2 + 7.2); pedMesh.castShadow = true; g.add(pedMesh);
+  for (const [chx, chz] of [[-24, -9], [24, 9], [-8, -14], [10, 14]]) bx(g, 2, 7, 2, stoneMat, chx, H + 4.5, chz, true);
+  const ped = new THREE.Shape(); ped.moveTo(-15, 0); ped.lineTo(15, 0); ped.lineTo(0, 4.6); ped.closePath();
+  const pedMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(ped, { depth: 0.6, bevelEnabled: false }), creamMat);
+  pedMesh.position.set(0, 5.95, D / 2 + 8.2); pedMesh.castShadow = true; g.add(pedMesh);
+  const wc = Math.cos(theta), ws = Math.sin(theta);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const lx = sx * (W / 2 + 3.2), lz = sz * (D / 2);
+    const tw = new THREE.Mesh(new THREE.CylinderGeometry(3, 3.2, H + 3, 20), creamMat); tw.position.set(lx, (H + 3) / 2, lz); tw.castShadow = true; g.add(tw);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(3.8, 4.5, 20), roofSlate); cap.position.set(lx, H + 3 + 2.25, lz); cap.castShadow = true; g.add(cap);
+    obstacles.push({ x: cx + lx * wc + lz * ws, z: cz - lx * ws + lz * wc, r: 3.4, h: H + 7 });
+  }
 
-  // register (footprint + portico for vehicles; no lift, stairs instead)
+  // register (footprint + portico for vehicles; no lift, two staircases instead)
   solids.push(worldAABB(cx, cz, theta, -W / 2 - 0.6, W / 2 + 0.6, -D / 2 - 0.6, D / 2 + 0.6));
-  solids.push(worldAABB(cx, cz, theta, -8, 8, D / 2, D / 2 + 8));
+  solids.push(worldAABB(cx, cz, theta, -16, 16, D / 2, D / 2 + 9));
   obstacles.push({ x: cx, z: cz, r: Math.hypot(W, D) * 0.55, h: H + 8, planeOnly: true });
-  enterables.push({ cx, cz, theta, W, D, F, walls, group: g, noLift: true, stairs: { x0: -3, x1: 3, z0: -12, z1: -2, zb: -2, zt: -12 } });
+  enterables.push({
+    cx, cz, theta, W, D, F, g: G, walls, group: g, noLift: true,
+    stairs: [
+      { x0: -3, x1: 3, z0: -15, z1: -3, zLow: -3, zHigh: -15, lower: 1, upper: 2 },
+      { x0: BX0 + 0.2, x1: BX1 - 0.2, z0: -11, z1: -3, zLow: -11, zHigh: -3, lower: 0, upper: 1 },
+    ],
+  });
 }
 
 {
@@ -868,7 +942,7 @@ function makeMansion(cx: number, cz: number, nx: number, nz: number) {
   const FX = ESTATE.x + 45;
   roadBetween(EST.x1, gz, FX + 10, gz, 9, gravel(9, EST.x1 - FX), 0.12);
   const rbRing = new THREE.Mesh(new THREE.RingGeometry(4.6, 10.5, 40), gravel(20, 20)); rbRing.rotation.x = -Math.PI / 2; rbRing.position.set(FX, 0.125, gz); rbRing.receiveShadow = true; scene.add(rbRing);
-  roadBetween(FX - 10, gz, ESTATE.x + 23.5, gz, 9, gravel(9, FX - 10 - ESTATE.x), 0.12);
+  roadBetween(FX - 10, gz, ESTATE.x + 29, gz, 9, gravel(9, FX - 10 - ESTATE.x), 0.12);
   // fountain
   const basin = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4, 0.8, 28), stoneMat); basin.position.set(FX, 0.4, gz); basin.castShadow = true; scene.add(basin);
   const water = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 0.05, 28), waterMat); water.position.set(FX, 0.8, gz); scene.add(water);
@@ -878,7 +952,7 @@ function makeMansion(cx: number, cz: number, nx: number, nz: number) {
   obstacles.push({ x: FX, z: gz, r: 4.2, h: 4 });
 
   // garage with two parked cars, open to the south side of the drive
-  const GX = ESTATE.x + 8, GZ = ESTATE.z + 38;
+  const GX = ESTATE.x + 8, GZ = ESTATE.z + 46;
   roadBetween(FX - 3, gz + 10, GX + 10, GZ - 0.5, 7, gravel(7, 40), 0.12);
   bx(scene, 16, 0.2, 12, stoneMat, GX + 8, 0.1, GZ + 6);
   bx(scene, 16.6, 0.5, 12.6, creamMat, GX + 8, 5.25, GZ + 6, true);
@@ -891,7 +965,7 @@ function makeMansion(cx: number, cz: number, nx: number, nz: number) {
   }
 
   // pool behind the house (west side)
-  const PX = ESTATE.x - 35;
+  const PX = ESTATE.x - 41;
   bx(scene, 24, 0.1, 15, stoneMat, PX, 0.13, gz);
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(16, 8), waterMat); pool.rotation.x = -Math.PI / 2; pool.position.set(PX, 0.2, gz); scene.add(pool);
   for (const sz of [-6, -5.1, 5.1, 6]) bx(scene, 1.6, 0.35, 0.6, creamMat, PX - 5 + (sz > 0 ? 0 : 3), 0.3, gz + sz * 1.0);
@@ -901,7 +975,7 @@ function makeMansion(cx: number, cz: number, nx: number, nz: number) {
     bx(scene, 20, 1.3, 1.1, hedgeMat, ESTATE.x + 56, 0.75, gz + sz, true);
     solids.push({ minX: ESTATE.x + 46, maxX: ESTATE.x + 66, minZ: gz + sz - 0.55, maxZ: gz + sz + 0.55, fence: true });
   }
-  for (const [tx, tz] of [[-8, -12], [-8, 12], [-24, -22], [-24, 22], [25, -14], [30, 18], [60, -30], [60, 40], [-50, 40], [-50, -40], [10, -40], [40, -45]]) {
+  for (const [tx, tz] of [[-26, -24], [-26, 24], [33, -27], [34, 27], [60, -30], [60, 40], [-50, 40], [-50, -40], [10, -40], [40, -45]]) {
     const t = new THREE.Group();
     const tr = new THREE.Mesh(trunkGeo, trunkMat); tr.position.y = 1.5; const lf = new THREE.Mesh(leafGeo, leafMat); lf.position.y = 6;
     tr.castShadow = lf.castShadow = true; t.add(tr, lf); t.position.set(ESTATE.x + tx, 0, gz + tz); scene.add(t);
@@ -1539,6 +1613,8 @@ const indoor = new THREE.PointLight(0xfff0dd, 0, 30, 1.2);
 scene.add(indoor);
 const promptEl = document.getElementById('prompt')!;
 
+const fy = (b: Enterable, k: number) => floorY(k - (b.g ?? 0));
+const floorText = (b: Enterable, k: number) => b.g === undefined ? `floor ${k + 1}/${b.F}` : k < b.g ? (b.g - k > 1 ? `basement ${b.g - k}` : 'basement') : k === b.g ? 'ground floor' : `floor ${k - b.g}`;
 const toLocal = (b: Enterable, x: number, z: number): [number, number] => {
   const dx = x - b.cx, dz = z - b.cz, c = Math.cos(b.theta), s = Math.sin(b.theta);
   return [dx * c - dz * s, dx * s + dz * c];
@@ -1575,7 +1651,7 @@ function stepWalker(dt: number) {
     const [lx, lz] = toLocal(b, w.x, w.z);
     if (Math.abs(lx) < b.W / 2 - 0.1 && Math.abs(lz) < b.D / 2 - 0.1) { inside = b; break; }
   }
-  if (!inside) w.floor = 0;
+  if (!inside) w.floor = -1; else if (w.floor < 0) w.floor = inside.g ?? 0;
   w.b = inside;
 
   // collisions
@@ -1596,7 +1672,7 @@ function stepWalker(dt: number) {
   for (const b of enterables) {
     let [lx, lz] = toLocal(b, w.x, w.z);
     if (Math.abs(lx) > b.W / 2 + 4 || Math.abs(lz) > b.D / 2 + 4) continue;
-    for (const bb of b.walls[Math.min(w.floor, b.F - 1)]) {
+    for (const bb of b.walls[w.floor < 0 ? (b.g ?? 0) : Math.min(w.floor, b.F - 1)]) {
       const cx = Math.max(bb.x0, Math.min(lx, bb.x1)), cz = Math.max(bb.z0, Math.min(lz, bb.z1));
       let dx = lx - cx, dz = lz - cz, d = Math.hypot(dx, dz);
       if (d < R) {
@@ -1606,12 +1682,15 @@ function stepWalker(dt: number) {
     }
     [w.x, w.z] = toWorld(b, lx, lz);
   }
-  let ty = inside ? floorY(w.floor) : 0;
+  let ty = inside ? fy(inside, w.floor) : 0;
   if (inside && inside.stairs) {
-    const st = inside.stairs, [slx, slz] = toLocal(inside, w.x, w.z);
-    if (slx > st.x0 && slx < st.x1 && slz > st.z0 && slz < st.z1) {
-      const t = THREE.MathUtils.clamp((st.zb - slz) / (st.zb - st.zt), 0, 1);
-      ty = floorY(0) + t * FLOOR_H; w.floor = t > 0.5 ? 1 : 0;
+    const [slx, slz] = toLocal(inside, w.x, w.z);
+    for (const st of inside.stairs) {
+      if (slx > st.x0 && slx < st.x1 && slz > st.z0 && slz < st.z1) {
+        const t = THREE.MathUtils.clamp((slz - st.zLow) / (st.zHigh - st.zLow), 0, 1);
+        ty = fy(inside, st.lower) + t * FLOOR_H; w.floor = t > 0.5 ? st.upper : st.lower;
+        break;
+      }
     }
   }
   w.y += (ty - w.y) * Math.min(1, dt * 14);
@@ -1625,7 +1704,7 @@ function stepWalker(dt: number) {
 
   // indoor light follows the player
   if (inside) {
-    indoor.position.set(inside.cx, floorY(w.floor) + 3.2, inside.cz);
+    indoor.position.set(w.x, w.y + 2.9, w.z);
     indoor.intensity = 40 + 220 * nightF;
   } else indoor.intensity = 0;
 }
@@ -1656,7 +1735,7 @@ function action() {
     const b = walker.b;
     if (b && nearLift(b)) {
       walker.floor = (walker.floor + 1) % b.F;
-      walker.y = floorY(walker.floor);
+      walker.y = fy(b, walker.floor);
       toast(`FLOOR ${walker.floor + 1} / ${b.F}`);
       return;
     }
@@ -1675,7 +1754,7 @@ function action() {
   const side = cur.kind === 'plane' ? 6.5 : 2.4;
   walker.x = cur.pos.x - Math.cos(h) * side;
   walker.z = cur.pos.z + Math.sin(h) * side;
-  walker.heading = h; walker.pitch = 0; walker.floor = 0; walker.y = 0; walker.b = null;
+  walker.heading = h; walker.pitch = 0; walker.floor = -1; walker.y = 0; walker.b = null;
   onFoot = true; person.m.visible = true; camInit = false;
   updateHelp();
 }
@@ -1699,10 +1778,10 @@ function spawnMansion() {
   if (cur.kind === 'plane') select('car');
   const w = walker;
   [w.x, w.z] = toWorld(m, 0, 9);
-  w.heading = m.theta; w.pitch = 0; w.floor = 0; w.y = floorY(0); w.b = m; w.moving = 0;
+  w.heading = m.theta; w.pitch = 0; w.floor = m.g ?? 0; w.y = fy(m, w.floor); w.b = m; w.moving = 0;
   // park the vehicle on the gravel drive in front of the portico, facing the house
   const v = cur;
-  [v.pos.x, v.pos.z] = toWorld(m, 0, m.D / 2 + 14);
+  [v.pos.x, v.pos.z] = toWorld(m, 0, m.D / 2 + 11);
   v.pos.y = 0; v.heading = m.theta; v.vx = v.vz = v.speed = v.steer = v.yawRate = 0; v.gear = 1;
   v.model.position.copy(v.pos); v.model.rotation.set(0, v.heading, 0);
   onFoot = true; person.m.visible = false; camInit = false;
@@ -1799,7 +1878,7 @@ const clock = () => `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.
 function updateHud(v: Vehicle) {
   if (onFoot) {
     speedEl.innerHTML = `${Math.round(walker.moving * 3.6)}<small> km/h</small>`;
-    altEl.textContent = `${clock()} · ON FOOT${walker.b ? ` · floor ${walker.floor + 1}/${walker.b.F}` : ''}`;
+    altEl.textContent = `${clock()} · ON FOOT${walker.b ? ` · ${floorText(walker.b, walker.floor)}` : ''}`;
     barEl.style.width = '0%';
     return;
   }
@@ -1828,6 +1907,7 @@ function frame(now: number) {
   hour = (hour + dt / 30) % 24;
   beaconMat.emissiveIntensity = (0.5 + nightF * 3) * (Math.sin(now / 450) > 0 ? 1 : 0.1);
   applyTime();
+  if (onFoot && walker.b && walker.b.g !== undefined && walker.floor < walker.b.g) { hemi.intensity *= 0.2; scene.environmentIntensity *= 0.15; }
   updateSmoke(dt);
   sky.position.copy(camera.position);
   stars.position.copy(camera.position);
