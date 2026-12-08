@@ -96,7 +96,7 @@ function applyTime() {
   renderer.toneMappingExposure = 0.95;
   lampMat.emissiveIntensity = nightF * 4;
   headMat.emissiveIntensity = 0.4 + nightF * 4;
-  for (const m of winMats) m.emissiveIntensity = nightF * 1.4;
+  for (const m of winMats) m.emissiveIntensity = nightF * 0.9;
   (stars.material as THREE.PointsMaterial).opacity = nightF;
   cloudMat.color.setScalar(0.12 + 0.88 * day);
 }
@@ -448,13 +448,149 @@ const pathMat = new THREE.MeshStandardMaterial({ map: tex(speckle('#9b9b97', ['#
   });
 }
 
+// ---------- downtown skyscrapers ----------
+const DOWNTOWN = { x: 452, z: 452 };
+const DT_R = 250;
+const beaconMat = new THREE.MeshStandardMaterial({ color: 0x330000, emissive: 0xff2020, emissiveIntensity: 0 });
+const towerTrim = mat(0x2c3138, 0.4, 0.7);
+const towerBase = mat(0x585d66, 0.8);
+
+// curtain-wall glass: 8x8 panes per tile, lit panes (emissive) glow at night
+const glassTints: [number, number, number][] = [[70, 120, 170], [60, 140, 150], [110, 120, 130], [150, 125, 95], [80, 100, 160]];
+function glassTile(tint: [number, number, number]) {
+  const S = 32, N = 8;
+  const map = document.createElement('canvas'); map.width = map.height = S * N;
+  const emi = document.createElement('canvas'); emi.width = emi.height = S * N;
+  const m = map.getContext('2d')!, e = emi.getContext('2d')!;
+  m.fillStyle = '#1d222a'; m.fillRect(0, 0, S * N, S * N);
+  e.fillStyle = '#000'; e.fillRect(0, 0, S * N, S * N);
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const j = (Math.random() - 0.5) * 26;
+    m.fillStyle = `rgb(${tint[0] + j},${tint[1] + j},${tint[2] + j})`;
+    m.fillRect(c * S + 2, r * S + 2, S - 4, S - 4);
+    m.fillStyle = 'rgba(255,255,255,0.14)'; m.fillRect(c * S + 2, r * S + 2, S - 4, 5);
+    if (Math.random() < 0.38) { e.fillStyle = Math.random() < 0.75 ? '#ffd9a0' : '#cfe6ff'; e.fillRect(c * S + 2, r * S + 2, S - 4, S - 4); }
+  }
+  return { map, emi };
+}
+const glassTiles = glassTints.map(glassTile);
+function glassMat(variant: number, width: number, height: number) {
+  const t = glassTiles[variant % glassTiles.length];
+  const rx = Math.max(1, Math.round(width / 28.8)), ry = Math.max(1, Math.round(height / 28.8));
+  const m = new THREE.MeshStandardMaterial({
+    map: tex(t.map, rx, ry), emissive: 0xffffff, emissiveMap: tex(t.emi, rx, ry), emissiveIntensity: 0,
+    metalness: 0.55, roughness: 0.16,
+  });
+  winMats.push(m);
+  return m;
+}
+function slab3(parent: THREE.Object3D, w: number, h: number, d: number, variant: number, x: number, y0: number, z: number) {
+  const gx = glassMat(variant, d, h), gz = glassMat(variant, w, h);
+  const mesh = new THREE.Mesh(unitBox, [gx, gx, towerTrim, towerTrim, gz, gz]);
+  mesh.scale.set(w, h, d); mesh.position.set(x, y0 + h / 2, z);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+function spire(parent: THREE.Object3D, x: number, y: number, z: number, len: number) {
+  const s = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.7, len, 8), towerTrim);
+  s.position.set(x, y + len / 2, z); s.castShadow = true; parent.add(s);
+  const b = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), beaconMat);
+  b.position.set(x, y + len + 0.6, z); parent.add(b);
+}
+function crownStrip(parent: THREE.Object3D, w: number, d: number, y: number, x = 0, z = 0) {
+  const s = new THREE.Mesh(unitBox, lampMat);
+  s.scale.set(w + 0.6, 1.2, d + 0.6); s.position.set(x, y, z); parent.add(s);
+}
+
+function makeSkyscraper(x: number, z: number, w: number, d: number, h: number, kind: number, variant: number) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  scene.add(g);
+  if (kind === 0) { // slab with podium + mechanical crown + antenna
+    const pod = 14;
+    const base = new THREE.Mesh(unitBox, towerBase); base.scale.set(w * 1.5, pod, d * 1.5); base.position.y = pod / 2; base.castShadow = base.receiveShadow = true; g.add(base);
+    slab3(g, w, h - pod, d, variant, 0, pod, 0);
+    bx(g, w * 0.5, h * 0.03, d * 0.5, towerTrim, 0, h + h * 0.015, 0, true);
+    crownStrip(g, w, d, h - 1);
+    spire(g, 0, h + h * 0.03, 0, h * 0.14);
+  } else if (kind === 1) { // stepped tiers
+    const t1 = h * 0.55, t2 = h * 0.3, t3 = h * 0.15;
+    slab3(g, w, t1, d, variant, 0, 0, 0);
+    slab3(g, w * 0.76, t2, d * 0.76, variant, 0, t1, 0);
+    slab3(g, w * 0.5, t3, d * 0.5, variant + 1, 0, t1 + t2, 0);
+    crownStrip(g, w * 0.5, d * 0.5, h - 1);
+    spire(g, 0, h, 0, h * 0.18);
+  } else if (kind === 2) { // round tower with dome
+    const r = Math.min(w, d) * 0.55;
+    const gm = glassMat(variant, Math.PI * 2 * r, h);
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.94, h, 36), [gm, towerTrim, towerTrim]);
+    cyl.position.y = h / 2; cyl.castShadow = cyl.receiveShadow = true; g.add(cyl);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(r * 0.97, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), towerTrim);
+    dome.position.y = h; dome.castShadow = true; g.add(dome);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 0.98, 0.5, 6, 36), lampMat);
+    ring.rotation.x = Math.PI / 2; ring.position.y = h - 0.5; g.add(ring);
+    spire(g, 0, h + r * 0.95, 0, h * 0.1);
+  } else if (kind === 3) { // twin towers with sky bridge
+    const tw = w * 0.42, gap = w * 0.16;
+    for (const sx of [-1, 1]) {
+      const tx = sx * (tw / 2 + gap / 2);
+      slab3(g, tw, h, d, variant, tx, 0, 0);
+      crownStrip(g, tw, d, h - 1, tx, 0);
+      spire(g, tx, h, 0, h * 0.08);
+    }
+    bx(g, gap + 0.4, 9, d * 0.5, towerTrim, 0, h * 0.62, 0, true);
+  } else { // pyramid-crowned shaft
+    slab3(g, w, h, d, variant, 0, 0, 0);
+    const pyr = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2, h * 0.14, 4), towerTrim);
+    pyr.rotation.y = Math.PI / 4; pyr.scale.set(w / Math.hypot(w, d) * 1.414, 1, d / Math.hypot(w, d) * 1.414);
+    pyr.position.y = h + h * 0.07; pyr.castShadow = true; g.add(pyr);
+    spire(g, 0, h + h * 0.14, 0, h * 0.1);
+  }
+  obstacles.push({ x, z, r: Math.hypot(w, d) * 0.5, h: h * 1.25 });
+  return g;
+}
+
+{
+  // plaza + avenue from the ring road
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(DT_R, 48), new THREE.MeshStandardMaterial({ map: tex(speckle('#8e8e8a', ['#7a7a75', '#9f9f9a', '#6c6c68'], 1800), 120, 120), roughness: 0.9 }));
+  plaza.rotation.x = -Math.PI / 2; plaza.position.set(DOWNTOWN.x, 0.1, DOWNTOWN.z); plaza.receiveShadow = true;
+  scene.add(plaza);
+  const dist = Math.hypot(DOWNTOWN.x, DOWNTOWN.z), ang = Math.atan2(DOWNTOWN.z, DOWNTOWN.x);
+  const r0 = RING_R + ROAD_W / 2 - 1, r1 = dist - DT_R * 0.55, L = r1 - r0;
+  const ave = new THREE.Group();
+  ave.position.set(Math.cos(ang) * (r0 + L / 2), 0.14, Math.sin(ang) * (r0 + L / 2));
+  ave.rotation.y = Math.PI / 2 - ang; // local +Z along the radial direction
+  const at = tex(asphaltCv, 4, L / 4);
+  const am = new THREE.Mesh(new THREE.PlaneGeometry(16, L), new THREE.MeshStandardMaterial({ map: at, roughness: 0.9 }));
+  am.rotation.x = -Math.PI / 2; am.receiveShadow = true; ave.add(am);
+  for (let s = -L / 2 + 8; s < L / 2 - 4; s += 14) {
+    const dd = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 6), dashMat);
+    dd.rotation.x = -Math.PI / 2; dd.position.set(0, 0.04, s); ave.add(dd);
+  }
+  scene.add(ave);
+
+  // the towers: tallest in the centre, shorter toward the edge
+  const spots: [number, number][] = [];
+  for (let gx = -2; gx <= 2; gx++) for (let gz = -2; gz <= 2; gz++) {
+    const px = gx * 62 + (rnd() - 0.5) * 14, pz = gz * 62 + (rnd() - 0.5) * 14;
+    if (Math.hypot(px, pz) < DT_R - 45) spots.push([px, pz]);
+  }
+  spots.forEach(([px, pz], i) => {
+    const near = 1 - Math.hypot(px, pz) / (DT_R - 40);
+    const w = 30 + rnd() * 18, d = 30 + rnd() * 18;
+    const h = 110 + near * 220 * (0.75 + rnd() * 0.25);
+    makeSkyscraper(DOWNTOWN.x + px, DOWNTOWN.z + pz, w, d, h, i % 5, Math.floor(rnd() * 5));
+  });
+}
+
 // buildings (outside the ring)
 for (let i = 0; i < 70; i++) {
   const a = rnd() * Math.PI * 2;
   const d = RING_R + 40 + rnd() * 500;
   const w = 12 + rnd() * 20, h = 10 + rnd() * 70, dep = 12 + rnd() * 20;
   const x = Math.cos(a) * d, z = Math.sin(a) * d;
-  if (enterables.some((e) => Math.hypot(e.cx - x, e.cz - z) < 70)) continue;
+  if (enterables.some((e) => Math.hypot(e.cx - x, e.cz - z) < 70) || Math.hypot(x - DOWNTOWN.x, z - DOWNTOWN.z) < DT_R + 30) continue;
   const f = facades[i % facades.length];
   const rx = Math.max(1, Math.round(w / 9)), ry = Math.max(1, Math.round(h / 9));
   const bm = new THREE.MeshStandardMaterial({
@@ -479,6 +615,7 @@ for (let i = 0; i < 400; i++) {
   const x = Math.cos(a) * d, z = Math.sin(a) * d;
   const rr = Math.hypot(x, z);
   if (Math.abs(rr - RING_R) < ROAD_W / 2 + 4) continue;
+  if (Math.hypot(x - DOWNTOWN.x, z - DOWNTOWN.z) < DT_R + 10) continue;
   if (enterables.some((e) => {
     const dx = x - e.cx, dz = z - e.cz, c = Math.cos(e.theta), sn = Math.sin(e.theta);
     const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
@@ -1374,6 +1511,7 @@ function frame(now: number) {
   updatePeds(dt);
   if (onFoot) stepWalkerCamera(dt); else stepCamera(cur, dt);
   hour = (hour + dt / 30) % 24;
+  beaconMat.emissiveIntensity = (0.5 + nightF * 3) * (Math.sin(now / 450) > 0 ? 1 : 0.1);
   applyTime();
   updateSmoke(dt);
   sky.position.copy(camera.position);
