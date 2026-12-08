@@ -113,7 +113,7 @@ const ROAD_W = 16;
 const RUNWAY_HALF_LEN = 150;
 const RUNWAY_W = 30;
 
-interface Obstacle { x: number; z: number; r: number; h: number }
+interface Obstacle { x: number; z: number; r: number; h: number; planeOnly?: boolean }
 const obstacles: Obstacle[] = [];
 
 function mat(color: number, roughness = 0.85, metalness = 0) {
@@ -228,12 +228,233 @@ function facade(): { map: HTMLCanvasElement; emi: HTMLCanvasElement } {
 }
 const facades = [facade(), facade(), facade()];
 
+// ---------- enterable buildings (walk in, take the lift between floors) ----------
+const FLOOR_H = 4;
+const SLAB_TOP = 0.16;
+const floorY = (k: number) => k * FLOOR_H + SLAB_TOP;
+interface Box2 { x0: number; x1: number; z0: number; z1: number }
+interface Enterable {
+  cx: number; cz: number; theta: number; W: number; D: number; F: number;
+  walls: Box2[][]; // local-space collision boxes per floor
+  group: THREE.Group;
+}
+const enterables: Enterable[] = [];
+const solids: { minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+
+function wallCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#d6d9de'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#b9bdc4'; g.fillRect(0, 60, 64, 4);
+  g.clearRect(6, 14, 52, 30); // open window (see-through via alphaTest)
+  g.fillStyle = '#d6d9de'; g.fillRect(30, 14, 4, 30);
+  g.fillStyle = '#c2c6cd'; g.fillRect(4, 44, 56, 3);
+  return c;
+}
+function woodCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  for (let i = 0; i < 8; i++) {
+    g.fillStyle = ['#8b6b4a', '#7d5f40', '#94744f', '#86683f'][i % 4];
+    g.fillRect(0, i * 16, 128, 16);
+    g.fillStyle = '#00000033'; g.fillRect(0, i * 16, 128, 1);
+    g.fillRect(((i * 53) % 128), i * 16, 1, 16);
+  }
+  return c;
+}
+function signCanvas(text: string): HTMLCanvasElement {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 48;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#052b14'; g.fillRect(0, 0, 256, 48);
+  g.fillStyle = '#4dff88'; g.font = 'bold 30px "Courier New", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 128, 26);
+  return c;
+}
+const wallTex = tex(wallCanvas(), 1, 1);
+const woodTex = tex(woodCanvas(), 1, 1);
+const plainWall = new THREE.MeshStandardMaterial({ color: 0xd6d9de, roughness: 0.85, side: THREE.DoubleSide });
+const ceilMat = mat(0xeeeeee, 0.9);
+const roofMat = mat(0x44464b, 0.9);
+const panelMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d6, emissiveIntensity: 2 });
+const liftGlow = new THREE.MeshStandardMaterial({ color: 0x113344, emissive: 0x33ccff, emissiveIntensity: 1.6 });
+const metalMat = mat(0x9aa3ad, 0.35, 0.8);
+const furn = [0x3b6ea5, 0xa5523b, 0x4c8b5a, 0x7b5ea7, 0xc9a227, 0x555a63].map((c) => mat(c, 0.7));
+const darkWood = mat(0x4a3322, 0.6);
+const leafMat2 = mat(0x2e7d32, 0.8), potMat = mat(0x8d5a3b, 0.8);
+const unitBox = new THREE.BoxGeometry(1, 1, 1);
+function wallPlane(parent: THREE.Object3D, len: number, h: number, x: number, y: number, z: number, rotY: number, windows: boolean) {
+  let m: THREE.Material = plainWall;
+  if (windows) {
+    const t = wallTex.clone(); t.needsUpdate = true; t.repeat.set(len / 4, h / 4);
+    m = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 });
+  }
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, h), m);
+  mesh.position.set(x, y, z); mesh.rotation.y = rotY;
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  parent.add(mesh);
+}
+function bx(parent: THREE.Object3D, w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, shadow = false) {
+  const mesh = new THREE.Mesh(unitBox, m);
+  mesh.scale.set(w, h, d); mesh.position.set(x, y, z); mesh.castShadow = shadow;
+  parent.add(mesh);
+  return mesh;
+}
+
+function makeEnterable(cx: number, cz: number, nx: number, nz: number, W: number, D: number, F: number, seed: number) {
+  const r = rand(seed);
+  const theta = Math.atan2(nx, nz); // local +Z (door side) -> world (nx,nz)
+  const H = F * FLOOR_H;
+  const g = new THREE.Group();
+  g.position.set(cx, 0, cz);
+  g.rotation.y = theta;
+  scene.add(g);
+
+  // shell
+  wallPlane(g, W, H, 0, H / 2, -D / 2, 0, true);
+  wallPlane(g, D, H, -W / 2, H / 2, 0, Math.PI / 2, true);
+  wallPlane(g, D, H, W / 2, H / 2, 0, Math.PI / 2, true);
+  const seg = (W - 4) / 2;
+  wallPlane(g, seg, FLOOR_H, -(2 + seg / 2), FLOOR_H / 2, D / 2, 0, true);
+  wallPlane(g, seg, FLOOR_H, 2 + seg / 2, FLOOR_H / 2, D / 2, 0, true);
+  wallPlane(g, 4, 0.8, 0, 3.6, D / 2, 0, false);
+  if (F > 1) wallPlane(g, W, H - FLOOR_H, 0, (FLOOR_H + H) / 2, D / 2, 0, true);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.66), new THREE.MeshBasicMaterial({ map: tex(signCanvas('ENTRANCE'), 1, 1), toneMapped: false }));
+  sign.position.set(0, 3.6, D / 2 + 0.04); g.add(sign);
+
+  // slabs: wood floor on top, plain ceiling below, dark roof on the last one
+  const ft = woodTex.clone(); ft.needsUpdate = true; ft.repeat.set(W / 3, D / 3);
+  const floorMat = new THREE.MeshStandardMaterial({ map: ft, roughness: 0.55 });
+  for (let k = 0; k <= F; k++) {
+    const slabMats = [plainWall, plainWall, k === F ? roofMat : floorMat, ceilMat, plainWall, plainWall];
+    const slab = new THREE.Mesh(unitBox, slabMats);
+    slab.scale.set(W + 0.5, 0.3, D + 0.5);
+    slab.position.set(0, k * FLOOR_H + SLAB_TOP - 0.15, 0);
+    slab.receiveShadow = true; slab.castShadow = true;
+    g.add(slab);
+  }
+
+  // ceiling lights (instanced) on every floor
+  const px: [number, number, number][] = [];
+  for (let k = 0; k < F; k++) for (let x = -W / 2 + 4; x < W / 2 - 2; x += 7) for (let z = -D / 2 + 4; z < D / 2 - 2; z += 7) px.push([x, k * FLOOR_H + 3.78, z]);
+  const panels = new THREE.InstancedMesh(unitBox, panelMat, px.length);
+  const mtx = new THREE.Matrix4();
+  px.forEach((p, i) => { mtx.compose(new THREE.Vector3(p[0], p[1], p[2]), new THREE.Quaternion(), new THREE.Vector3(1.4, 0.06, 1.4)); panels.setMatrixAt(i, mtx); });
+  g.add(panels);
+
+  // collision boxes (local), per floor + furniture
+  const walls: Box2[][] = [];
+  for (let k = 0; k < F; k++) {
+    const b: Box2[] = [
+      { x0: -W / 2 - 0.3, x1: W / 2 + 0.3, z0: -D / 2 - 0.3, z1: -D / 2 + 0.15 },
+      { x0: -W / 2 - 0.3, x1: -W / 2 + 0.15, z0: -D / 2, z1: D / 2 },
+      { x0: W / 2 - 0.15, x1: W / 2 + 0.3, z0: -D / 2, z1: D / 2 },
+    ];
+    if (k === 0) b.push({ x0: -W / 2 - 0.3, x1: -2, z0: D / 2 - 0.15, z1: D / 2 + 0.3 }, { x0: 2, x1: W / 2 + 0.3, z0: D / 2 - 0.15, z1: D / 2 + 0.3 });
+    else b.push({ x0: -W / 2 - 0.3, x1: W / 2 + 0.3, z0: D / 2 - 0.15, z1: D / 2 + 0.3 });
+    walls.push(b);
+  }
+
+  // lift (back wall) and furniture on each floor
+  const liftZ = -D / 2 + 2.5;
+  for (let k = 0; k < F; k++) {
+    const y0 = floorY(k);
+    bx(g, 2.6, 3, 0.2, metalMat, 0, y0 + 1.5, -D / 2 + 0.25);
+    bx(g, 1.6, 0.08, 0.05, liftGlow, 0, y0 + 2.7, -D / 2 + 0.38);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.04, 28), liftGlow);
+    pad.position.set(0, y0 + 0.03, liftZ); g.add(pad);
+    const taken: Box2[] = [{ x0: -3.2, x1: 3.2, z0: -D / 2, z1: -D / 2 + 5.5 }];
+    if (k === 0) taken.push({ x0: -2.8, x1: 2.8, z0: -D / 2, z1: D / 2 }); // keep the entrance aisle clear
+    const tryPlace = (w: number, d: number): { x: number; z: number } | null => {
+      for (let n = 0; n < 25; n++) {
+        const x = (r() - 0.5) * (W - 5), z = (r() - 0.5) * (D - 5);
+        const bb = { x0: x - w / 2 - 0.5, x1: x + w / 2 + 0.5, z0: z - d / 2 - 0.5, z1: z + d / 2 + 0.5 };
+        if (!taken.some((t) => bb.x0 < t.x1 && bb.x1 > t.x0 && bb.z0 < t.z1 && bb.z1 > t.z0)) { taken.push(bb); return { x, z }; }
+      }
+      return null;
+    };
+    const n = 4 + Math.floor((W * D) / 220);
+    for (let i = 0; i < n; i++) {
+      const t = r();
+      const col = furn[Math.floor(r() * furn.length)];
+      if (t < 0.35) { // desk + chair
+        const p = tryPlace(1.8, 1.9); if (!p) continue;
+        bx(g, 1.8, 0.07, 0.9, darkWood, p.x, y0 + 0.76, p.z);
+        bx(g, 1.7, 0.7, 0.8, col, p.x, y0 + 0.35, p.z);
+        bx(g, 0.5, 0.08, 0.5, metalMat, p.x, y0 + 0.5, p.z + 1.0);
+        bx(g, 0.5, 0.55, 0.08, metalMat, p.x, y0 + 0.8, p.z + 1.25);
+        walls[k].push({ x0: p.x - 0.9, x1: p.x + 0.9, z0: p.z - 0.45, z1: p.z + 0.45 });
+      } else if (t < 0.6) { // couch
+        const p = tryPlace(2.2, 1); if (!p) continue;
+        bx(g, 2.2, 0.45, 0.9, col, p.x, y0 + 0.25, p.z);
+        bx(g, 2.2, 0.55, 0.22, col, p.x, y0 + 0.65, p.z - 0.4);
+        walls[k].push({ x0: p.x - 1.1, x1: p.x + 1.1, z0: p.z - 0.5, z1: p.z + 0.5 });
+      } else if (t < 0.85) { // plant
+        const p = tryPlace(0.8, 0.8); if (!p) continue;
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.5, 10), potMat); pot.position.set(p.x, y0 + 0.25, p.z); g.add(pot);
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), leafMat2); leaf.position.set(p.x, y0 + 1.0, p.z); g.add(leaf);
+        walls[k].push({ x0: p.x - 0.4, x1: p.x + 0.4, z0: p.z - 0.4, z1: p.z + 0.4 });
+      } else { // shelf against the left or right wall
+        const side = r() < 0.5 ? -1 : 1;
+        const z = (r() - 0.5) * (D - 6);
+        const bb = { x0: side * (W / 2 - 1.2) - 0.6, x1: side * (W / 2 - 1.2) + 0.6, z0: z - 1, z1: z + 1 };
+        if (taken.some((tk) => bb.x0 < tk.x1 && bb.x1 > tk.x0 && bb.z0 < tk.z1 && bb.z1 > tk.z0)) continue;
+        taken.push(bb);
+        bx(g, 0.5, 2.1, 1.8, darkWood, side * (W / 2 - 0.5), y0 + 1.05, z);
+        walls[k].push({ x0: side * (W / 2 - 0.5) - 0.3, x1: side * (W / 2 - 0.5) + 0.3, z0: z - 0.9, z1: z + 0.9 });
+        taken[taken.length - 1] = { x0: side * (W / 2 - 0.5) - 0.8, x1: side * (W / 2 - 0.5) + 0.8, z0: z - 1.3, z1: z + 1.3 };
+      }
+    }
+    if (k === 0) { // reception counter in the lobby
+      bx(g, 4, 1.1, 0.9, darkWood, -7, y0 + 0.55, 1);
+      walls[0].push({ x0: -9, x1: -5, z0: 0.55, z1: 1.45 });
+    }
+  }
+
+  // footprint for vehicles (world axis-aligned) and plane obstacle
+  const swap = Math.abs(Math.sin(theta)) > 0.5;
+  const ex = (swap ? D : W) / 2 + 0.6, ez = (swap ? W : D) / 2 + 0.6;
+  solids.push({ minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez });
+  obstacles.push({ x: cx, z: cz, r: Math.max(W, D) * 0.62, h: H + 3, planeOnly: true });
+  enterables.push({ cx, cz, theta, W, D, F, walls, group: g });
+
+  // paved path from the door to the ring road
+  const door = new THREE.Vector3(cx + nx * (D / 2), 0, cz + nz * (D / 2));
+  const along = nx !== 0 ? Math.abs(door.x) : Math.abs(door.z);
+  const tOff = nx !== 0 ? door.z : door.x;
+  const cross = Math.sqrt((RING_R + ROAD_W / 2) ** 2 - tOff * tOff);
+  const L = along - cross;
+  if (L > 1) {
+    const pg = new THREE.Group();
+    const mid = door.clone().addScaledVector(new THREE.Vector3(nx, 0, nz), L / 2);
+    pg.position.set(mid.x, 0.12, mid.z); pg.rotation.y = theta;
+    const pm = new THREE.Mesh(new THREE.PlaneGeometry(9, L), pathMat);
+    pm.rotation.x = -Math.PI / 2; pm.receiveShadow = true; pg.add(pm);
+    scene.add(pg);
+  }
+}
+const pathMat = new THREE.MeshStandardMaterial({ map: tex(speckle('#9b9b97', ['#85857f', '#aeaea8', '#777771'], 1800), 3, 3), roughness: 0.9 });
+
+// 4 sides x 3 buildings, doors facing the ring road
+{
+  const dirs: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  let seed = 100;
+  dirs.forEach(([ox, oz]) => {
+    for (const off of [-85, 0, 85]) {
+      const W = [28, 36][Math.floor(rnd() * 2)], D = [20, 24, 28][Math.floor(rnd() * 3)], F = 3 + Math.floor(rnd() * 4);
+      const c = RING_R + 48 + D / 2;
+      const cx = ox * c + (oz !== 0 ? off : 0) * 1, cz = oz * c + (ox !== 0 ? off : 0) * 1;
+      makeEnterable(cx, cz, -ox, -oz, W, D, F, seed++);
+    }
+  });
+}
+
 // buildings (outside the ring)
 for (let i = 0; i < 70; i++) {
   const a = rnd() * Math.PI * 2;
   const d = RING_R + 40 + rnd() * 500;
   const w = 12 + rnd() * 20, h = 10 + rnd() * 70, dep = 12 + rnd() * 20;
   const x = Math.cos(a) * d, z = Math.sin(a) * d;
+  if (enterables.some((e) => Math.hypot(e.cx - x, e.cz - z) < 70)) continue;
   const f = facades[i % facades.length];
   const rx = Math.max(1, Math.round(w / 9)), ry = Math.max(1, Math.round(h / 9));
   const bm = new THREE.MeshStandardMaterial({
@@ -258,6 +479,11 @@ for (let i = 0; i < 400; i++) {
   const x = Math.cos(a) * d, z = Math.sin(a) * d;
   const rr = Math.hypot(x, z);
   if (Math.abs(rr - RING_R) < ROAD_W / 2 + 4) continue;
+  if (enterables.some((e) => {
+    const dx = x - e.cx, dz = z - e.cz, c = Math.cos(e.theta), sn = Math.sin(e.theta);
+    const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+    return (Math.abs(lx) < e.W / 2 + 8 && Math.abs(lz) < e.D / 2 + 8) || (Math.abs(lx) < 8 && lz > 0 && lz < e.D / 2 + 80);
+  })) continue;
   if (Math.abs(x) < RUNWAY_W / 2 + 6 && Math.abs(z) < RUNWAY_HALF_LEN + 30) continue;
   const t = new THREE.Group();
   const tr = new THREE.Mesh(trunkGeo, trunkMat); tr.position.y = 1.5;
@@ -372,6 +598,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyC') camMode = (camMode + 1) % 3;
   if (e.code === 'KeyM') muted = !muted;
   if (e.code === 'KeyT') hour = (hour + 4) % 24;
+  if (e.code === 'KeyF') action();
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   startAudio();
 });
@@ -427,6 +654,7 @@ function placeOnRoad(v: Vehicle, offset: number) {
 
 function respawn() {
   const v = cur;
+  onFoot = false; person.m.visible = false; indoor.intensity = 0;
   if (v.kind === 'plane') {
     v.pos.set(0, 1.0, RUNWAY_HALF_LEN - 20);
     v.quat.identity();
@@ -440,6 +668,7 @@ function respawn() {
 }
 
 function select(kind: Kind) {
+  onFoot = false; person.m.visible = false;
   cur.model.visible = false;
   cur = vehicles[kind];
   cur.model.visible = true;
@@ -456,7 +685,11 @@ document.querySelectorAll<HTMLButtonElement>('#top button').forEach((b) =>
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const touchEl = document.getElementById('touch')!;
 type Btn = [label: string, code: string, side: 'l' | 'r', col: number, row: number];
-function touchLayout(kind: Kind): Btn[] {
+function touchLayout(kind: Kind | 'foot'): Btn[] {
+  if (kind === 'foot') return [
+    ['◀', 'KeyA', 'l', 0, 0], ['▶', 'KeyD', 'l', 1, 0],
+    ['BACK', 'KeyS', 'r', 0, 0], ['WALK', 'KeyW', 'r', 1, 0], ['RUN', 'ShiftLeft', 'r', 0, 1],
+  ];
   if (kind === 'plane') return [
     ['◀', 'KeyA', 'l', 0, 0], ['▶', 'KeyD', 'l', 1, 0], ['Q', 'KeyQ', 'l', 0, 1], ['E', 'KeyE', 'l', 1, 1],
     ['PITCH ▲', 'ArrowDown', 'r', 0, 0], ['PITCH ▼', 'ArrowUp', 'r', 1, 0], ['THR +', 'KeyW', 'r', 0, 1], ['THR −', 'KeyS', 'r', 1, 1],
@@ -466,16 +699,16 @@ function touchLayout(kind: Kind): Btn[] {
     ['BRAKE', 'KeyS', 'r', 0, 0], ['GAS', 'KeyW', 'r', 1, 0], ['HAND\nBRAKE', 'Space', 'r', 0, 1],
   ];
 }
-function buildTouch(kind: Kind) {
+function buildTouch(kind: Kind | 'foot') {
   if (!IS_TOUCH) return;
   document.body.classList.add('touch');
-  touchEl.innerHTML = '<div class="grp l"></div><div class="grp r"></div><div class="mini"><button data-k="R">⟲ Reset</button><button data-k="C">📷</button><button data-k="T">🌙</button></div>';
+  touchEl.innerHTML = '<div class="grp l"></div><div class="grp r"></div><div class="mini"><button data-k="R">⟲ Reset</button><button data-k="C">📷</button><button data-k="F">🚪 F</button><button data-k="T">🌙</button></div>';
   for (const [label, code, side, col, row] of touchLayout(kind)) {
     const b = document.createElement('button');
     b.textContent = label;
     b.style.gridColumn = String(col + 1);
     b.style.gridRow = String(row + 1);
-    const press = (e: Event) => { e.preventDefault(); keys.add(code); b.classList.add('p'); startAudio(); };
+    const press = (e: Event) => { e.preventDefault(); if (code === 'KeyF') { action(); return; } keys.add(code); b.classList.add('p'); startAudio(); };
     const release = (e: Event) => { e.preventDefault(); keys.delete(code); b.classList.remove('p'); };
     b.addEventListener('pointerdown', press);
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, release);
@@ -483,19 +716,20 @@ function buildTouch(kind: Kind) {
     touchEl.querySelector('.' + side)!.appendChild(b);
   }
   touchEl.querySelectorAll<HTMLButtonElement>('.mini button').forEach((b) =>
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (b.dataset.k === 'R') respawn(); else if (b.dataset.k === 'T') hour = (hour + 4) % 24; else camMode = (camMode + 1) % 3; startAudio(); }),
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (b.dataset.k === 'R') respawn(); else if (b.dataset.k === 'F') action(); else if (b.dataset.k === 'T') hour = (hour + 4) % 24; else camMode = (camMode + 1) % 3; startAudio(); }),
   );
 }
 
 function updateHelp() {
-  buildTouch(cur.kind);
+  buildTouch(onFoot ? 'foot' : cur.kind);
   const common = '<b>1/2/3</b> switch vehicle · <b>R</b> reset · <b>C</b> camera · <b>T</b> time of day · <b>M</b> mute<br>';
   const help = document.getElementById('help')!;
+  if (onFoot) { help.innerHTML = IS_TOUCH ? 'Drag the screen to look. Walk into a building with a green ENTRANCE sign; step on the cyan lift pad and tap 🚪 F.' : '<b>W/S</b> walk · <b>A/D</b> turn · <b>Q/E</b> strafe · <b>Shift</b> run<br>Drag the mouse to look around<br><b>F</b> get back in / use the lift (cyan pad)<br>Enter buildings with a green ENTRANCE sign.'; return; }
   if (IS_TOUCH) { help.innerHTML = cur.kind === 'plane' ? 'Hold THR + to speed up, then PITCH ▲ at ~80 km/h to take off.' : 'Stay on the tarmac — grass slows you down.'; return; }
   if (cur.kind === 'plane') {
     help.innerHTML = common + '<b>W/S</b> throttle · <b>↓/↑</b> pitch up/down<br><b>A/D</b> bank &amp; turn · <b>Q/E</b> rudder<br>Take off: full throttle, pull up at ~80 km/h.';
   } else {
-    help.innerHTML = common + '<b>W/↑</b> gas · <b>S/↓</b> brake/reverse<br><b>A/D</b> or <b>←/→</b> steer · <b>Space</b> handbrake<br>Stay on the tarmac — grass slows you down.';
+    help.innerHTML = common + '<b>W/↑</b> gas · <b>S/↓</b> brake/reverse<br><b>A/D</b> or <b>←/→</b> steer · <b>Space</b> handbrake<br><b>F</b> get out (when slow) — walk into buildings!';
   }
 }
 
@@ -616,7 +850,19 @@ function stepGround(v: Vehicle, dt: number) {
 
   // static collisions
   const rad = isBike ? 0.6 : 1.3;
+  for (const q of solids) {
+    const cx = Math.max(q.minX, Math.min(v.pos.x, q.maxX)), cz = Math.max(q.minZ, Math.min(v.pos.z, q.maxZ));
+    let dx = v.pos.x - cx, dz = v.pos.z - cz, d = Math.hypot(dx, dz);
+    if (d < rad) {
+      if (d < 1e-6) { dx = -v.pos.x; dz = -v.pos.z; d = Math.hypot(dx, dz) || 1; }
+      const n = (rad - d) / d;
+      v.pos.x += dx * n; v.pos.z += dz * n;
+      if (-(v.vx * dx + v.vz * dz) / d > 6) bump();
+      bounce(v, dx / d, dz / d);
+    }
+  }
   for (const o of obstacles) {
+    if (o.planeOnly) continue;
     const dx = v.pos.x - o.x, dz = v.pos.z - o.z;
     const d = Math.hypot(dx, dz);
     if (d < o.r + rad) {
@@ -778,7 +1024,7 @@ for (let i = 0; i < 45; i++) {
 let hitCooldown = 0;
 function updateTraffic(dt: number) {
   hitCooldown = Math.max(0, hitCooldown - dt);
-  const p = cur.kind !== 'plane' ? cur : null;
+  const p = !onFoot && cur.kind !== 'plane' ? cur : null;
   for (const c of traffic) {
     const tx = -Math.sin(c.a) * c.dir, tz = Math.cos(c.a) * c.dir;
     let gap = 1e9;
@@ -790,6 +1036,7 @@ function updateTraffic(dt: number) {
     };
     for (const o of traffic) if (o !== c) consider(o.x, o.z);
     if (p) consider(p.pos.x, p.pos.z);
+    else if (onFoot) { consider(walker.x, walker.z); if (cur.kind !== 'plane') consider(cur.pos.x, cur.pos.z); }
     for (const pe of peds) consider(pe.m.position.x, pe.m.position.z);
     gap -= 4.5;
     const target = gap < 5 ? 0 : gap < 28 ? (c.vmax * (gap - 5)) / 23 : c.vmax;
@@ -812,12 +1059,12 @@ function updateTraffic(dt: number) {
         bounce(p, dx / (d || 1), dz / (d || 1));
         c.v = Math.max(0, c.v - 6);
       }
-    } else if (cur.pos.y < 3.5 && d < 4) { crash(cur, 'CRASHED'); return; }
+    } else if (!onFoot && cur.pos.y < 3.5 && d < 4) { crash(cur, 'CRASHED'); return; }
   }
 }
 
 function updatePeds(dt: number) {
-  const p = cur.kind !== 'plane' ? cur : null;
+  const p = !onFoot && cur.kind !== 'plane' ? cur : null;
   for (const pe of peds) {
     const pos = pe.m.position;
     if (pe.state === 'walk') {
@@ -850,6 +1097,176 @@ function updatePeds(dt: number) {
       if (pe.t > 4) { pe.state = 'walk'; pe.m.rotation.x = 0; pos.y = 0; pickTarget(pe); }
     }
   }
+}
+
+// ---------- on foot ----------
+let onFoot = false;
+function personModel(shirt: number) {
+  const m = new THREE.Group();
+  const body = box(0.5, 0.75, 0.3, shirt, 0, 1.15, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), mat(0xf0c8a0)); head.position.y = 1.75; head.castShadow = true;
+  const mkLeg = (x: number) => { const g = new THREE.Group(); g.position.set(x, 0.8, 0); g.add(box(0.2, 0.8, 0.22, 0x2b3a67, 0, -0.4, 0)); return g; };
+  const legL = mkLeg(-0.13), legR = mkLeg(0.13);
+  m.add(body, head, legL, legR);
+  m.scale.setScalar(1.05);
+  m.visible = false;
+  scene.add(m);
+  return { m, legL, legR };
+}
+const person = personModel(0x1e90ff);
+const walker = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, floor: 0, phase: 0, moving: 0, b: null as Enterable | null };
+const indoor = new THREE.PointLight(0xfff0dd, 0, 30, 1.2);
+scene.add(indoor);
+const promptEl = document.getElementById('prompt')!;
+
+const toLocal = (b: Enterable, x: number, z: number): [number, number] => {
+  const dx = x - b.cx, dz = z - b.cz, c = Math.cos(b.theta), s = Math.sin(b.theta);
+  return [dx * c - dz * s, dx * s + dz * c];
+};
+const toWorld = (b: Enterable, lx: number, lz: number): [number, number] => {
+  const c = Math.cos(b.theta), s = Math.sin(b.theta);
+  return [b.cx + lx * c + lz * s, b.cz - lx * s + lz * c];
+};
+function nearLift(b: Enterable) {
+  const [lx, lz] = toLocal(b, walker.x, walker.z);
+  return Math.hypot(lx, lz - (-b.D / 2 + 2.5)) < 2.4;
+}
+
+function stepWalker(dt: number) {
+  const fIn = axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
+  const turn = axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']);
+  const sIn = axis(['KeyQ'], ['KeyE']);
+  const run = down('ShiftLeft', 'ShiftRight');
+  const w = walker;
+  w.heading += turn * 2.2 * dt;
+  const sp = run ? 5.5 : 2.4;
+  const fx = -Math.sin(w.heading), fz = -Math.cos(w.heading);
+  const rx = Math.cos(w.heading), rz = -Math.sin(w.heading); // right
+  const mx = fx * fIn + rx * sIn, mz = fz * fIn + rz * sIn;
+  const ml = Math.hypot(mx, mz) || 1;
+  const moving = fIn !== 0 || sIn !== 0;
+  if (moving) { w.x += (mx / ml) * sp * dt; w.z += (mz / ml) * sp * dt; }
+  w.moving = moving ? sp : 0;
+
+  // which building are we inside?
+  let inside: Enterable | null = null;
+  for (const b of enterables) {
+    const [lx, lz] = toLocal(b, w.x, w.z);
+    if (Math.abs(lx) < b.W / 2 - 0.1 && Math.abs(lz) < b.D / 2 - 0.1) { inside = b; break; }
+  }
+  if (!inside) w.floor = 0;
+  w.b = inside;
+
+  // collisions
+  const R = 0.4;
+  if (!inside) {
+    for (const o of obstacles) {
+      if (o.planeOnly) continue;
+      const dx = w.x - o.x, dz = w.z - o.z, d = Math.hypot(dx, dz);
+      if (d < o.r + R) { const n = (o.r + R - d) / (d || 1); w.x += dx * n; w.z += dz * n; }
+    }
+  }
+  for (const b of enterables) {
+    let [lx, lz] = toLocal(b, w.x, w.z);
+    if (Math.abs(lx) > b.W / 2 + 4 || Math.abs(lz) > b.D / 2 + 4) continue;
+    for (const bb of b.walls[Math.min(w.floor, b.F - 1)]) {
+      const cx = Math.max(bb.x0, Math.min(lx, bb.x1)), cz = Math.max(bb.z0, Math.min(lz, bb.z1));
+      let dx = lx - cx, dz = lz - cz, d = Math.hypot(dx, dz);
+      if (d < R) {
+        if (d < 1e-6) { dx = 0; dz = 1; d = 1; }
+        const n = (R - d) / d; lx += dx * n; lz += dz * n;
+      }
+    }
+    [w.x, w.z] = toWorld(b, lx, lz);
+  }
+  w.y += ((inside ? floorY(w.floor) : 0) - w.y) * Math.min(1, dt * 10);
+
+  // model
+  person.m.position.set(w.x, w.y, w.z);
+  person.m.rotation.y = w.heading;
+  w.phase += w.moving * 2 * dt;
+  const sw = w.moving ? Math.sin(w.phase) * 0.7 : 0;
+  person.legL.rotation.x = sw; person.legR.rotation.x = -sw;
+
+  // indoor light follows the player
+  if (inside) {
+    indoor.position.set(inside.cx, floorY(w.floor) + 3.2, inside.cz);
+    indoor.intensity = 40 + 220 * nightF;
+  } else indoor.intensity = 0;
+}
+
+function stepWalkerCamera(dt: number) {
+  const w = walker;
+  fwd.set(-Math.sin(w.heading), 0, -Math.cos(w.heading));
+  if (Math.abs(camera.fov - 72) > 0.05) { camera.fov = 72; camera.updateProjectionMatrix(); }
+  if (w.b) { // first person inside buildings
+    person.m.visible = false;
+    camera.position.set(w.x, w.y + 1.65, w.z);
+    camLook.set(w.x + fwd.x * Math.cos(w.pitch), w.y + 1.65 + Math.sin(w.pitch), w.z + fwd.z * Math.cos(w.pitch));
+    camera.lookAt(camLook);
+    camInit = false;
+  } else {
+    person.m.visible = true;
+    const target = vTmp.set(w.x - fwd.x * 4.2, w.y + 2.1 + w.pitch * 3, w.z - fwd.z * 4.2);
+    if (!camInit) { camPos.copy(target); camInit = true; }
+    camPos.lerp(target, 1 - Math.exp(-dt * 8));
+    camera.position.copy(camPos);
+    camLook.set(w.x + fwd.x * 2, w.y + 1.4, w.z + fwd.z * 2);
+    camera.lookAt(camLook);
+  }
+}
+
+function action() {
+  if (onFoot) {
+    const b = walker.b;
+    if (b && nearLift(b)) {
+      walker.floor = (walker.floor + 1) % b.F;
+      walker.y = floorY(walker.floor);
+      toast(`FLOOR ${walker.floor + 1} / ${b.F}`);
+      return;
+    }
+    const d = Math.hypot(walker.x - cur.pos.x, walker.z - cur.pos.z);
+    if (!b && d < (cur.kind === 'plane' ? 9 : 5)) {
+      onFoot = false; person.m.visible = false; camInit = false;
+      updateHelp();
+    } else toast(b ? 'Find the lift pad (cyan circle)' : 'No vehicle nearby');
+    return;
+  }
+  const slow = cur.kind === 'plane' ? cur.onGround && cur.speed < 4 : Math.abs(cur.speed) < 5;
+  if (!slow) { toast('Slow down first'); return; }
+  let h: number;
+  if (cur.kind === 'plane') { fwd.set(0, 0, -1).applyQuaternion(cur.quat); h = Math.atan2(-fwd.x, -fwd.z); cur.speed = 0; cur.throttle = 0; }
+  else { h = cur.heading; cur.vx = cur.vz = 0; cur.speed = 0; }
+  const side = cur.kind === 'plane' ? 6.5 : 2.4;
+  walker.x = cur.pos.x - Math.cos(h) * side;
+  walker.z = cur.pos.z + Math.sin(h) * side;
+  walker.heading = h; walker.pitch = 0; walker.floor = 0; walker.y = 0; walker.b = null;
+  onFoot = true; person.m.visible = true; camInit = false;
+  updateHelp();
+}
+
+// look around by dragging (mouse or finger)
+{
+  let drag = false, lx = 0, ly = 0;
+  renderer.domElement.addEventListener('pointerdown', (e) => { drag = true; lx = e.clientX; ly = e.clientY; });
+  addEventListener('pointerup', () => (drag = false));
+  addEventListener('pointermove', (e) => {
+    if (!drag || !onFoot) return;
+    walker.heading -= (e.clientX - lx) * 0.006;
+    walker.pitch = THREE.MathUtils.clamp(walker.pitch - (e.clientY - ly) * 0.004, -1.2, 1.2);
+    lx = e.clientX; ly = e.clientY;
+  });
+}
+
+function promptText(): string {
+  if (onFoot) {
+    const b = walker.b;
+    if (b && nearLift(b)) return `F — take the lift to floor ${((walker.floor + 1) % b.F) + 1}`;
+    if (!b && Math.hypot(walker.x - cur.pos.x, walker.z - cur.pos.z) < (cur.kind === 'plane' ? 9 : 5)) return 'F — get back in';
+    return '';
+  }
+  const slow = cur.kind === 'plane' ? cur.onGround && cur.speed < 4 : Math.abs(cur.speed) < 5;
+  return slow ? 'F — get out' : '';
 }
 
 // ---------- camera ----------
@@ -912,6 +1329,7 @@ function bump() {
 function updateAudio(v: Vehicle) {
   if (!actx) return;
   const t = actx.currentTime;
+  if (onFoot) { gain.gain.setTargetAtTime(0, t, 0.05); return; }
   const s = Math.abs(v.speed);
   let f: number, vol: number;
   if (v.kind === 'plane') { f = 50 + v.throttle * 60 + s * 0.2; vol = 0.05 + v.throttle * 0.08; }
@@ -927,6 +1345,12 @@ const altEl = document.getElementById('alt')!;
 const barEl = document.querySelector<HTMLDivElement>('#bar div')!;
 const clock = () => `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`;
 function updateHud(v: Vehicle) {
+  if (onFoot) {
+    speedEl.innerHTML = `${Math.round(walker.moving * 3.6)}<small> km/h</small>`;
+    altEl.textContent = `${clock()} · ON FOOT${walker.b ? ` · floor ${walker.floor + 1}/${walker.b.F}` : ''}`;
+    barEl.style.width = '0%';
+    return;
+  }
   const kmh = Math.round(Math.abs(v.speed) * 3.6);
   speedEl.innerHTML = `${kmh}<small> km/h</small>`;
   if (v.kind === 'plane') {
@@ -945,23 +1369,26 @@ let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (cur.kind === 'plane') stepPlane(cur, dt); else stepGround(cur, dt);
+  if (onFoot) stepWalker(dt); else if (cur.kind === 'plane') stepPlane(cur, dt); else stepGround(cur, dt);
   updateTraffic(dt);
   updatePeds(dt);
-  stepCamera(cur, dt);
+  if (onFoot) stepWalkerCamera(dt); else stepCamera(cur, dt);
   hour = (hour + dt / 30) % 24;
   applyTime();
   updateSmoke(dt);
   sky.position.copy(camera.position);
   stars.position.copy(camera.position);
   const sd = sunDirV.y > -0.05 ? sunDirV : sunDirV.clone().negate();
-  sun.position.copy(cur.pos).addScaledVector(sd, 700);
-  sun.target.position.copy(cur.pos);
+  const focus = onFoot ? vTmp.set(walker.x, 0, walker.z) : cur.pos;
+  sun.position.copy(focus).addScaledVector(sd, 700);
+  sun.target.position.copy(focus);
   // headlights
   if (cur.kind === 'plane') fwd.set(0, 0, -1).applyQuaternion(cur.quat); else fwd.set(-Math.sin(cur.heading), 0, -Math.cos(cur.heading));
   headlight.position.copy(cur.pos).addScaledVector(fwd, 2.2); headlight.position.y += 1;
   headlight.target.position.copy(cur.pos).addScaledVector(fwd, 60); headlight.target.position.y = cur.kind === 'plane' ? cur.pos.y - 8 : 0;
-  headlight.intensity = nightF * 1500;
+  headlight.intensity = onFoot ? 0 : nightF * 1500;
+  const pt = promptText();
+  if (promptEl.textContent !== pt) { promptEl.textContent = pt; promptEl.style.opacity = pt ? '1' : '0'; }
   updateHud(cur);
   updateAudio(cur);
   renderer.render(scene, camera);
@@ -972,4 +1399,4 @@ select('car');
 requestAnimationFrame(frame);
 
 // test hook
-(window as unknown as { __sim: unknown }).__sim = { get v() { return cur; }, keys, select, tp: (k: 'car' | 'ped') => { const v = cur; if (k === 'car') { const c = traffic[2]; v.pos.set(c.x, 0, c.z); v.heading = c.m.rotation.y; v.pos.addScaledVector(new THREE.Vector3(Math.sin(v.heading), 0, Math.cos(v.heading)), 14); } else { const q = peds[0]; v.pos.set(q.m.position.x, 0, q.m.position.z + 12); v.heading = 0; } v.speed = 15; v.vx = -Math.sin(v.heading) * 15; v.vz = -Math.cos(v.heading) * 15; camInit = false; }, test: () => ({ cars: traffic.map((c) => +c.v.toFixed(1)).slice(0, 6), down: peds.filter((q) => q.state === 'down').length }) };
+(window as unknown as { __sim: unknown }).__sim = { get v() { return cur; }, keys, select, action, walker, enterables, get onFoot() { return onFoot; }, tp: (k: 'car' | 'ped') => { const v = cur; if (k === 'car') { const c = traffic[2]; v.pos.set(c.x, 0, c.z); v.heading = c.m.rotation.y; v.pos.addScaledVector(new THREE.Vector3(Math.sin(v.heading), 0, Math.cos(v.heading)), 14); } else { const q = peds[0]; v.pos.set(q.m.position.x, 0, q.m.position.z + 12); v.heading = 0; } v.speed = 15; v.vx = -Math.sin(v.heading) * 15; v.vz = -Math.cos(v.heading) * 15; camInit = false; }, test: () => ({ cars: traffic.map((c) => +c.v.toFixed(1)).slice(0, 6), down: peds.filter((q) => q.state === 'down').length }) };

@@ -85,3 +85,5 @@ A separate 3D driving/flying sandbox built with Three.js. Run `npm run dev` and 
 - Traffic cars circulate on the ring road and brake for obstacles; pedestrians wander around it — hit one and they get knocked down, then get back up
 
 Physics/graphics notes: cars and bikes use a tyre-grip model with an automatic gearbox (RPM, gears, weight transfer, handbrake drifts); the world has a day/night cycle with a procedural sky, lit windows, street lights and headlights.
+
+Enterable buildings: 12 office buildings with a green ENTRANCE sign sit around the ring road. Park (slow down), press `F` to get out, walk in (`W/S` walk, `A/D` turn, `Q/E` strafe, `Shift` run, drag to look), and use the cyan lift pad + `F` to change floors. `F` near your vehicle gets you back in.
