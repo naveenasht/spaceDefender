@@ -73,12 +73,10 @@
   var player=document.getElementById('player'),frame=document.getElementById('frame'),url=null;
   function open(id){
     var el=document.getElementById('g-'+id); if(!el) return close();
-    if(url) URL.revokeObjectURL(url);
-    var bin=atob(el.textContent.trim()),a=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
-    url=URL.createObjectURL(new Blob([a],{type:'text/html'}));
-    frame.src=url; player.style.display='block'; document.body.style.overflow='hidden';
+        var bin=atob(el.textContent.trim()),a=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
+        frame.srcdoc=new TextDecoder().decode(a); player.style.display='block'; document.body.style.overflow='hidden';
   }
-  function close(){ player.style.display='none'; frame.src='about:blank'; document.body.style.overflow=''; }
+  function close(){ player.style.display='none'; frame.srcdoc=''; document.body.style.overflow=''; }
   function route(){ var id=location.hash.slice(1); id?open(id):close(); }
   window.addEventListener('hashchange',route);
   window.addEventListener('message',function(e){ if(e.data==='tg-back') location.hash=''; });
