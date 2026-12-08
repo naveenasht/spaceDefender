@@ -27,6 +27,10 @@ A browser-based top-down space shooter built with [Phaser](https://phaser.io/) 4
 - Your best score is saved per sector and overall (`localStorage`) — shown on the level cards and called out with a "NEW BEST!" banner on Game Over. All sound is synthesized live (WebAudio oscillators/noise, no audio files); click the speaker icon (top-right) to mute, which also persists.
 - New players start with a 100-coin welcome grant; after that, clearing a sector pays out coins (50 × its difficulty tier, so 50 up to 250 across the five sectors), persisted alongside your best scores and shown as a running total on the main menu and the character/laser select screens. Dying doesn't pay out — only clearing does. Spend coins on those two screens to permanently unlock pricier ships and weapons; selecting a locked one spends the coins and unlocks it in place instead of confirming, or shakes the screen with a denied cue if you can't afford it.
 
+## Bonus: Turbo Bike Racer
+
+A self-contained pseudo-3D motorbike racing game lives at `public/bike-racer/index.html` (served at `/bike-racer/` by `npm run dev` / `npm run preview`, or just open the file in a browser). 3 laps against 7 AI rivals: **↑/W** gas, **↓/S** brake, **←/→ or A/D** steer, **Space/Shift** nitro, **M** mute, **R** restart. Grass, trees and rocks slow you down; curves push you outward; best lap time is saved in `localStorage`. On touch devices on-screen buttons appear.
+
 ## Development
 
 Requires Node.js 18+.
