@@ -76,4 +76,4 @@ src/
 
 ## Tavish Games (games hub website)
 
-The root page (`index.html`) is an arcade menu linking to every game: Space Attacker (2D, `space-attacker/`), plus the single-file 3D games in `public/games/` — Plane Simulator, Drive Sim and Bike Racing. `npm run build` outputs the whole site to `dist/` (relative paths, so it works from any folder or subpath). `.github/workflows/pages.yml` deploys it to GitHub Pages on push to `main`.
+The root page (`index.html`) is an arcade menu linking to every game: Space Attacker (2D, `space-attacker/`), plus the single-file 3D games in `public/games/` — Plane Simulator, Drive Sim, Bike Racing and Car Racing. `npm run build` outputs the whole site to `dist/` (relative paths, so it works from any folder or subpath). `.github/workflows/pages.yml` deploys it to GitHub Pages on push to `main`.
