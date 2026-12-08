@@ -2,37 +2,63 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#0b0b14" />
 <title>Stunt Bike Race 3D</title>
 <meta name="claude:search" content="A 3D side-scrolling physics dirt bike race rendered with Three.js. Race four AI rivals over hills, bumps, boxes and gap jumps, leaning to balance and land, and cross the finish flag in first place. Five themed tracks with countdown starts, live standings, medals and best times. Also known as a motocross trials or hill-climb bike game.">
 <style>
-  html, body { margin:0; height:100%; background:#0b0b14; overflow:hidden; font-family:'Courier New',monospace; touch-action:none; user-select:none; -webkit-user-select:none; }
-  #wrap { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+  :root { --bs: min(21vh, 17vw); --bg: min(28vh, 22vw); --edge: max(2vw, env(safe-area-inset-left, 0px)); --edger: max(2vw, env(safe-area-inset-right, 0px)); --bot: max(3vh, env(safe-area-inset-bottom, 0px)); }
+  html, body { margin:0; height:100%; background:#0b0b14; overflow:hidden; overscroll-behavior:none; font-family:'Courier New',monospace; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
+  #wrap { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
   #stage { position:relative; width:min(100vw, calc(100vh * 16 / 9)); aspect-ratio:16/9; }
+  @supports (height:100dvh) { html, body { height:100dvh; } #stage { width:min(100vw, calc(100dvh * 16 / 9)); } }
   canvas { width:100%; height:100%; display:block; }
   #gl { background:#000; } #c { position:absolute; inset:0; }
-  .btn { position:absolute; bottom:4%; width:13%; aspect-ratio:1; border-radius:50%; border:3px solid rgba(255,255,255,.55);
-         background:rgba(255,255,255,.14); color:#fff; font:bold 2.8vmin 'Courier New',monospace; display:none; align-items:center; justify-content:center; text-align:center; }
-  .btn.on { background:rgba(255,200,0,.45); }
+  .btn { position:fixed; bottom:var(--bot); width:var(--bs); aspect-ratio:1; box-sizing:border-box; border-radius:50%; border:3px solid rgba(255,255,255,.6);
+         background:rgba(20,20,40,.35); color:#fff; font:bold clamp(10px,3vh,18px) 'Courier New',monospace; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; line-height:1.1; touch-action:none; }
+  .btn i { font-style:normal; font-size:2.6em; line-height:1; }
+  .btn.on { background:rgba(255,200,0,.55); transform:scale(.95); }
+  body.mobile .btn { display:flex; }
   @media (pointer:coarse) { .btn { display:flex; } }
-  #bl { left:2%; } #br { left:17%; } #bb { right:17%; } #bg { right:2%; background:rgba(60,220,90,.25); }
+  #bl { left:var(--edge); } #br { left:calc(var(--edge) + var(--bs) + 2vw); }
+  #bg { right:var(--edger); width:var(--bg); background:rgba(60,220,90,.35); border-color:rgba(160,255,180,.8); } #bb { right:calc(var(--edger) + var(--bg) + 2vw); background:rgba(230,70,70,.3); }
+  #fs { position:fixed; top:max(6px, env(safe-area-inset-top, 0px)); left:max(6px, env(safe-area-inset-left, 0px)); width:44px; height:30px; border-radius:8px; border:2px solid rgba(255,255,255,.5); background:rgba(0,0,0,.35); color:#fff; font:bold 16px sans-serif; display:none; align-items:center; justify-content:center; opacity:.7; }
+  body.mobile.canfs.noctl #fs { display:flex; } body.isfs #fs { display:none; }
+  #rot { position:fixed; inset:0; z-index:10; background:#0b0b14; color:#fff; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:18px; font:bold 20px 'Courier New',monospace; padding:24px; }
+  #rot .ph { width:64px; height:104px; border:5px solid #ffd23f; border-radius:14px; animation:rot 2.4s ease-in-out infinite; }
+  @keyframes rot { 0%,25% { transform:rotate(0); } 60%,100% { transform:rotate(-90deg); } }
+  body.mobile.portrait #rot { display:flex; } body.mobile.portrait .btn, body.noctl .btn { display:none !important; }
 </style>
 </head>
 <body>
 <div id="wrap"><div id="stage">
   <canvas id="gl"></canvas>
   <canvas id="c" width="960" height="540"></canvas>
-  <div class="btn" id="bl" data-k="left">LEAN<br>BACK</div>
-  <div class="btn" id="br" data-k="right">LEAN<br>FWD</div>
-  <div class="btn" id="bb" data-k="brake">BRAKE</div>
-  <div class="btn" id="bg" data-k="gas">GAS</div>
 </div></div>
+<div class="btn" id="bl" data-k="left"><i>↶</i>BACK</div>
+<div class="btn" id="br" data-k="right"><i>↷</i>FWD</div>
+<div class="btn" id="bb" data-k="brake"><i>■</i>BRAKE</div>
+<div class="btn" id="bg" data-k="gas"><i>▲</i>GAS</div>
+<div id="fs" title="Fullscreen">⛶</div>
+<div id="rot"><div class="ph"></div><div>Rotate your phone to landscape<br><span style="font-weight:normal;font-size:15px;opacity:.8">Stunt Bike Race 3D is played sideways</span></div></div>
 <script type="module">
 import * as THREE from './lib/three.module.js';
 (() => {
 'use strict';
 const W = 960, H = 540, Z = 1.5;
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const MOBILE = /[?&]mobile=1/.test(location.search) || (!/[?&]mobile=0/.test(location.search) && (matchMedia('(pointer:coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)));
+let portraitBlock = false, quality = MOBILE ? 1 : 2;     // 2 full, 1 reduced, 0 minimum
+document.body.classList.toggle('mobile', MOBILE);
+const fsEl = document.documentElement, canFs = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+if (MOBILE && canFs) document.body.classList.add('canfs');
+function checkOrient() { portraitBlock = MOBILE && innerHeight > innerWidth; document.body.classList.toggle('portrait', portraitBlock); if (portraitBlock) for (const k in keys) keys[k] = false; }
+const toggleFs = () => { try { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else { const p = (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl); if (p && p.then) p.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {}); } } catch (e) {} };
+document.getElementById('fs').addEventListener('pointerdown', e => { e.preventDefault(); toggleFs(); });
+document.addEventListener('fullscreenchange', () => document.body.classList.toggle('isfs', !!document.fullscreenElement));
+document.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---------- physics constants ----------
 const WB = 56, R = 16, G = 1800, DT = 1 / 120;
@@ -79,6 +105,7 @@ function buildLevel(idx) {
 
 // ---------- state ----------
 const keys = { gas:false, brake:false, left:false, right:false };
+checkOrient(); addEventListener('resize', checkOrient); addEventListener('orientationchange', () => setTimeout(checkOrient, 120));
 const SAVE = 'stuntBikeHero3D.v1';
 let save = { best: [0, 0, 0, 0, 0] };
 try { const s = JSON.parse(localStorage.getItem(SAVE)); if (s && Array.isArray(s.best)) save = s; } catch (e) {}
@@ -226,6 +253,7 @@ function checkCrash() {
   if (why) crash(why, h);
 }
 function crash(why, h) {
+  if (MOBILE && navigator.vibrate) navigator.vibrate(120);
   bike.dead = true; crashes++; crashT = 1.3; shake = 1; tone(140, 30, 0.35, 'sawtooth', 0.25); crash.why = why; (window.__cl = window.__cl || []).push([why, h.x | 0, h.y | 0, ground(h.x) | 0, bike.r.x | 0, bike.r.y | 0, bike.f.x | 0, bike.f.y | 0, h.m.mx | 0, h.m.my | 0, +h.m.ang.toFixed(2), Math.round(Math.hypot(bike.r.x - bike.r.px, bike.r.y - bike.r.py) / DT)]);
   const vx = (bike.r.x - bike.r.px + bike.f.x - bike.f.px) / 2 / DT, vy = (bike.r.y - bike.r.py + bike.f.y - bike.f.py) / 2 / DT;
   rag = { x: h.x, y: h.y + 6, vx: vx * 0.9 + 60, vy: vy - 180, a: 0, w: 7 + Math.random() * 4, on: false };
@@ -340,21 +368,23 @@ document.querySelectorAll('.btn').forEach(b => {
 
 // ---------- drawing ----------
 const hash = n => { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); };
+let noScale = false;
 const txt = (s, x, y, size, col = '#fff', align = 'left') => {
+  if (MOBILE && size < 40 && !noScale) size = Math.round(size * 1.22);
   ctx.font = `bold ${size}px 'Courier New', monospace`; ctx.textAlign = align;
   ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillText(s, x + 2, y + 2); ctx.fillStyle = col; ctx.fillText(s, x, y);
 };
 const fmt = s => { const m = Math.floor(s / 60); return m + ':' + (s % 60).toFixed(2).padStart(5, '0'); };
 // ---------- 3D scene ----------
 const glCanvas = document.getElementById('gl'), stage = document.getElementById('stage');
-const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: !MOBILE, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-function resize() { const w = stage.clientWidth || W; renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); renderer.setSize(w, Math.round(w * 9 / 16), false); }
+function resize() { const w = stage.clientWidth || W; renderer.setPixelRatio(Math.min([1, 1.5, 2][quality], window.devicePixelRatio || 1)); renderer.setSize(w, Math.round(w * 9 / 16), false); }
 addEventListener('resize', resize); resize();
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, W / H, 5, 7000);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x667788, 1.0); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.castShadow = true; sun.shadow.mapSize.set(MOBILE ? 1024 : 2048, MOBILE ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -360, right: 360, top: 300, bottom: -300, near: 10, far: 1400 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6;
 scene.add(sun, sun.target);
 const TW = 70; // half width of the track
@@ -468,7 +498,7 @@ function buildScene() {
   // scenery
   const items = [];
   for (let i = -4; i * 140 < xEnd; i++) for (const side of [-1, 1]) {
-    const h1 = hash(i * 2 + (side > 0 ? 1 : 0) + lv.idx * 500); if (h1 < (side < 0 ? 0.12 : 0.88)) continue;
+    const h1 = hash(i * 2 + (side > 0 ? 1 : 0) + lv.idx * 500); if (h1 < (side < 0 ? (MOBILE ? 0.4 : 0.12) : 0.88)) continue;
     const x = i * 140 + hash(i * 7 + side + lv.idx) * 110, z = side < 0 ? -(95 + hash(i * 5 + side) * 520) : (150 + hash(i * 3 + 9) * 150);
     items.push({ x, z, s: 0.8 + hash(i * 11 + side) * 0.9, y: landY(x, z) });
   }
@@ -550,12 +580,12 @@ function hud() {
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(bx + 320 * pf(m.mx), by + 5, 9, 0, 7); ctx.fill(); ctx.fillStyle = '#ffcc00'; ctx.beginPath(); ctx.arc(bx + 320 * pf(m.mx), by + 5, 6, 0, 7); ctx.fill();
   txt('MENU', W - 20, 32, 18, '#cfe', 'right');
   // standings
-  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.roundRect(W - 150, 48, 134, 12 + rk.length * 22, 8); ctx.fill();
-  rk.forEach((r, i) => { ctx.fillStyle = r.col; ctx.fillRect(W - 140, 62 + i * 22, 10, 10); txt(`${i + 1}. ${r.name}`, W - 124, 72 + i * 22, 16, r.me ? '#ffd23f' : '#fff'); });
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; const pw = MOBILE ? 150 : 134, ph = MOBILE ? 26 : 22; ctx.beginPath(); ctx.roundRect(W - pw - 16, 48, pw, 12 + rk.length * ph, 8); ctx.fill();
+  rk.forEach((r, i) => { ctx.fillStyle = r.col; ctx.fillRect(W - pw - 6, 62 + i * ph, 10, 10); txt(`${i + 1}. ${r.name}`, W - pw + 10, 72 + i * ph, 16, r.me ? '#ffd23f' : '#fff'); });
   if (bike.dead) { txt(crash.why || 'CRASHED', W / 2, H * 0.3, 64, '#ff6b6b', 'center'); }
-  if (phase === 'countdown') { const c = Math.ceil(cd - 0.4); txt(c > 0 ? String(c) : 'GO!', W / 2, H * 0.4, 130, c > 0 ? '#fff' : '#7dff7d', 'center'); txt('Beat 4 rivals to the flag!   Hold ↑ to rev', W / 2, H * 0.52, 22, '#fff', 'center'); }
+  if (phase === 'countdown') { const c = Math.ceil(cd - 0.4); txt(c > 0 ? String(c) : 'GO!', W / 2, H * 0.4, 130, c > 0 ? '#fff' : '#7dff7d', 'center'); txt(MOBILE ? 'Beat 4 rivals to the flag!   Hold GAS to rev' : 'Beat 4 rivals to the flag!   Hold ↑ to rev', W / 2, H * 0.52, 22, '#fff', 'center'); }
   else if (phase === 'race' && time < 1.2) txt('GO!', W / 2, H * 0.4, 130, '#7dff7d', 'center');
-  else if (mode === 'play' && !winInfo && time < 5 && !bike.dead) txt('↑ gas   ↓ brake   ← lean back   → lean forward   R restart', W / 2, H - 28, 18, '#fff', 'center');
+  else if (mode === 'play' && !winInfo && time < 5 && !bike.dead) txt(MOBILE ? 'GAS to go   ↶ ↷ lean to balance in the air' : '↑ gas   ↓ brake   ← lean back   → lean forward   R restart', W / 2, MOBILE ? 78 : H - 28, 18, '#fff', 'center');
   if (winInfo) {
     ctx.fillStyle = 'rgba(8,10,28,.72)'; ctx.fillRect(0, 0, W, H);
     txt('RACE FINISHED', W / 2, 90, 44, '#fff', 'center');
@@ -564,10 +594,11 @@ function hud() {
     txt(`Time ${fmt(time)}   Crashes ${crashes}${winInfo.nb ? '   NEW BEST!' : ''}`, W / 2, 275, 22, '#cfe', 'center');
     rk.forEach((r, i) => txt(`${i + 1}. ${r.name}${r.fin ? '' : '  …'}`, W / 2, 312 + i * 22, 17, r.me ? '#ffd23f' : '#cfe', 'center'));
     txt(winInfo.unlock ? (lv.idx < 4 ? 'Next track unlocked!' : 'All tracks cleared!') : 'Finish top 3 to unlock the next track', W / 2, 438, 20, winInfo.unlock ? '#7dff7d' : '#ffb4b4', 'center');
-    txt('R / tap left: race again', W / 2 - 180, 490, 20, '#fff', 'center'); txt(lv.idx < 4 && winInfo.unlock ? 'ENTER / tap right: next track' : 'ENTER / tap right: menu', W / 2 + 200, 490, 20, '#fff', 'center');
+    txt(MOBILE ? 'TAP LEFT: race again' : 'R / tap left: race again', W / 2 - 180, 490, 20, '#fff', 'center'); txt(lv.idx < 4 && winInfo.unlock ? (MOBILE ? 'TAP RIGHT: next track' : 'ENTER / tap right: next track') : (MOBILE ? 'TAP RIGHT: menu' : 'ENTER / tap right: menu'), W / 2 + 200, 490, 20, '#fff', 'center');
   }
 }
-function drawMenu() {
+function drawMenu() { noScale = true; try { drawMenu0(); } finally { noScale = false; } }
+function drawMenu0() {
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#16213e'); g.addColorStop(1, '#e0527a'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#0d1226'; ctx.beginPath(); ctx.moveTo(0, H); for (let x = 0; x <= W; x += 10) ctx.lineTo(x, H - 50 - 30 * Math.sin(x * 0.01 + t * 0.4) - 15 * Math.sin(x * 0.03)); ctx.lineTo(W, H); ctx.fill();
   txt('STUNT BIKE RACE 3D', W / 2, 90, 60, '#ffd23f', 'center'); txt('Race 4 rivals to the flag — finish top 3 to unlock the next track', W / 2, 128, 20, '#fff', 'center');
@@ -581,14 +612,22 @@ function drawMenu() {
     if (!lock) { const b = save.best[i]; txt(b ? 'BEST ' + fmt(b) : 'NOT CLEARED', c.x + c.w / 2, c.y + c.h - 30, 13, '#ffe9a8', 'center'); const md = (save.medals || [])[i]; if (md) txt(['', '🥉', '🥈', '🥇'][md], c.x + c.w - 26, c.y + 34, 24, '#fff', 'center'); }
     ctx.restore();
   }
-  txt('← → choose   ENTER / click to ride   1-5 quick start   M mute', W / 2, 460, 18, '#fff', 'center');
+  txt(MOBILE ? 'Tap a track to race!' : '← → choose   ENTER / click to ride   1-5 quick start   M mute', W / 2, 460, 18, '#fff', 'center');
   if (Math.floor(t * 2) % 2 === 0) txt('Podium finish (top 3) unlocks the next track', W / 2, 495, 18, '#ffd23f', 'center');
 }
 function render() { if (mode === 'menu') drawMenu(); else { render3d(); ctx.clearRect(0, 0, W, H); hud(); } }
 
 // ---------- loop ----------
 let last = performance.now();
-function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); render(); requestAnimationFrame(frame); }
+let qEMA = 16, qLow = 0, ncPrev = false;
+function applyQuality() { resize(); if (quality === 0) { sun.castShadow = false; } }
+function frame(now) {
+  const raw = now - last, dt = Math.min(0.05, raw / 1000); last = now;
+  if (mode === 'play' && !portraitBlock && raw < 250) { qEMA += (raw - qEMA) * 0.05; if (qEMA > 30 && ++qLow > 150 && quality > 0) { quality--; qLow = 0; qEMA = 16; applyQuality(); } else if (qEMA <= 30) qLow = 0; }
+  if (!portraitBlock) update(dt);
+  const nc = mode === 'menu' || !!winInfo; if (nc !== ncPrev) { ncPrev = nc; document.body.classList.toggle('noctl', nc); if (nc) for (const k in keys) keys[k] = false; }
+  render(); requestAnimationFrame(frame);
+}
 requestAnimationFrame(frame);
 window.__hero = { scene, camera, dbg: () => [camera.position.toArray().map(v=>v|0), camLook.toArray().map(v=>v|0), frameVec().mx|0, -frameVec().my|0, cam.x|0, cam.y|0], g: x => ground(x), slope: x => slopeAt(x), sim(sec, pilot) { for (let i = 0; i < sec * 60; i++) { pilot(); update(1 / 60); if (winInfo) break; } }, keys, start: i => startLevel(i), get mode() { return mode; }, get win() { return winInfo; }, get crashes() { return crashes; },
   get mx() { return bike ? frameVec().mx : 0; }, get my() { return bike ? frameVec().my : 0; }, get ang() { return bike ? frameVec().ang : 0; }, get fin() { return lv ? lv.finishX : 0; }, get dead() { return bike && bike.dead; }, get time() { return time; },
