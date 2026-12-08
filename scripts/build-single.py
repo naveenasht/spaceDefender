@@ -20,7 +20,6 @@ store = ''.join(f'<script type="text/plain" id="g-{k}">{base64.b64encode(v.encod
 loader = '''
 <div id="player" style="display:none;position:fixed;inset:0;z-index:9;background:#000">
   <iframe id="frame" style="width:100%;height:100%;border:0" allow="fullscreen"></iframe>
-  <button id="back" style="position:fixed;right:8px;bottom:8px;z-index:10;font:12px 'Courier New',monospace;padding:6px 10px;background:#000a;color:#fff;border:1px solid #fff6;border-radius:4px;cursor:pointer;opacity:.55">&larr; ARCADE</button>
 </div>
 <script>
 (function(){
@@ -34,8 +33,9 @@ loader = '''
   }
   function close(){ player.style.display='none'; frame.src='about:blank'; document.body.style.overflow=''; }
   function route(){ var id=location.hash.slice(1); id?open(id):close(); }
-  document.getElementById('back').onclick=function(){ location.hash=''; };
-  window.addEventListener('hashchange',route); route();
+  window.addEventListener('hashchange',route);
+  window.addEventListener('message',function(e){ if(e.data==='tg-back') location.hash=''; });
+  route();
 })();
 </script>'''
 hub = hub.replace('</body>', store + loader + '</body>')
