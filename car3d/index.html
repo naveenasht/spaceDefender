@@ -31,6 +31,8 @@
   #h-br small { font-size: 14px; color: #cfe; }
   #gear { font-size: 30px; color: #ffcf5c; font-weight: bold; }
   #rpm { width: 190px; height: 8px; background: #0008; border: 1px solid #fff6; margin: 6px 0 0 auto; }
+  #nos { width: 190px; height: 8px; background: #0008; border: 1px solid #8cf6; margin: 6px 0 2px auto; }
+  #nos i { display: block; height: 100%; width: 100%; background: #35a7ff; }
   #rpm i { display: block; height: 100%; width: 0; background: #4dffa0; }
   #mini { right: 12px; top: 10px; width: 150px; height: 150px; background: #0007; border-radius: 8px; border: 1px solid #fff4; }
   #msg { left: 0; right: 0; top: 28%; text-align: center; font-size: clamp(48px, 14vw, 120px); font-weight: bold; color: #ffcf5c; }
@@ -47,7 +49,7 @@
 <canvas id="view"></canvas>
 
 <div id="h-tl" class="hud"><b id="pos">1/8</b><br>LAP <span id="lap">1/3</span><br>TIME <span id="time">0:00.00</span><br><span id="best" style="font-size:13px;color:#cfe"></span></div>
-<div id="h-br" class="hud"><div id="spd">0</div><small>km/h</small> <span id="gear">N</span><div id="rpm"><i></i></div></div>
+<div id="h-br" class="hud"><div id="spd">0</div><small>km/h</small> <span id="gear">N</span><div id="rpm"><i></i></div><div id="nos"><i></i></div><small>NITRO &middot; SHIFT / N</small></div>
 <canvas id="mini" class="hud" width="150" height="150"></canvas>
 <div id="sub" class="hud"></div>
 <div id="msg" class="hud"></div>
@@ -58,7 +60,7 @@
   <div class="cars" id="cars"></div>
   <p id="loading">Loading track...</p>
   <button class="primary" id="start" style="display:none">START RACE</button>
-  <p style="margin-top:14px;font-size:12px;color:#9fb3c8">&#8592; &#8594; / A D steer &nbsp; &#8593; / W throttle &nbsp; &#8595; / S brake &amp; reverse<br>Space handbrake (drift!) &nbsp; C camera &nbsp; R reset to track &nbsp; P pause &nbsp; M mute</p>
+  <p style="margin-top:14px;font-size:12px;color:#9fb3c8">&#8592; &#8594; / A D steer &nbsp; &#8593; / W throttle &nbsp; &#8595; / S brake &amp; reverse<br>Shift / N nitro &nbsp; Space handbrake (drift!) &nbsp; C camera &nbsp; R reset to track &nbsp; P pause &nbsp; M mute</p>
 </div>
 
 <div id="end" class="screen">
@@ -74,7 +76,7 @@
 
 <div id="touch">
   <div class="grp"><button data-k="left">&#9664;</button><button data-k="right">&#9654;</button></div>
-  <div class="grp"><button data-k="cam" class="sm">CAM</button><button data-k="hb" class="sm">DRIFT</button><button data-k="brake" class="sm">BRAKE</button><button data-k="gas">GAS</button></div>
+  <div class="grp"><button data-k="cam" class="sm">CAM</button><button data-k="nos" class="sm">NITRO</button><button data-k="hb" class="sm">DRIFT</button><button data-k="brake" class="sm">BRAKE</button><button data-k="gas">GAS</button></div>
 </div>
 
 <script type="module" src="./car.js"></script>

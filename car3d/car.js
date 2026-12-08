@@ -258,7 +258,8 @@ function buildCar(color) {
 
 // ------------------------------------------------------------------ race state
 const LAPS = 3, NCARS = 8;
-const keys = { left: 0, right: 0, gas: 0, brake: 0, hb: 0 };
+const keys = { left: 0, right: 0, gas: 0, brake: 0, hb: 0, nos: 0 };
+let nitro = 1, nitroOn = false, nitroFx = 0;
 let carSel = 0, state = 'menu', prevState = 'race';
 let player = null, rivals = [], playerModel = null;
 let raceT = 0, countT = 3, lapStart = 0, bestLap = 0, finishRank = 0, finishTime = 0, camMode = 0, finished = false;
@@ -326,6 +327,9 @@ function stepPlayer(dt) {
   if (!P.reverse && brake && !gas && P.vx < 0.8 && state === 'race') P.reverse = true;
   if (P.reverse && gas && !brake && P.vx > -0.8) P.reverse = false;
   const thr = P.reverse ? brake : gas, brk = P.reverse ? gas : brake;
+  nitroOn = racing && !finished && keys.nos && nitro > 0.01 && thr > 0 && !P.reverse;
+  if (nitroOn) nitro = Math.max(0, nitro - dt * 0.22); else if (racing) nitro = Math.min(1, nitro + dt * 0.03);
+  nitroFx += ((nitroOn ? 1 : 0) - nitroFx) * Math.min(1, dt * 6);
   P.thr = thr; P.brk = brk;
   // steering
   const target = keys.left - keys.right, v = Math.abs(P.vx);
@@ -356,8 +360,8 @@ function stepPlayer(dt) {
     const Nf = CAR.m * CAR.g * CAR.b / CAR.L, Nr = CAR.m * CAR.g * CAR.a / CAR.L;
     const muF = mu * 0.97, muR = hb ? mu * 0.3 : mu;
     const dir = P.reverse ? -1 : 1;
-    let Fd = dir * torque(rpm) * (rpm > 7700 ? 0 : 1) * thr * ratio * 0.88 / CAR.wr;
-    const capD = 0.75 * (hb ? mu : muR) * Nr; Fd = clamp(Fd, -capD, capD);
+    let Fd = dir * torque(rpm) * (rpm > 7700 ? 0 : 1) * thr * ratio * 0.88 / CAR.wr * (nitroOn ? 1.7 : 1);
+    const capD = 0.75 * (hb ? mu : muR) * Nr * (nitroOn ? 1.35 : 1); Fd = clamp(Fd, -capD, capD);
     const sg = vx >= 0 ? 1 : -1;
     let Fb = brk * mu * CAR.m * CAR.g * 0.95 * Math.min(1, Math.abs(vx) / 0.6);
     if (hb) Fb += 0.25 * mu * CAR.m * CAR.g * Math.min(1, Math.abs(vx) / 0.6);
@@ -499,6 +503,7 @@ function updateHud() {
   $('best').textContent = bestLap ? 'BEST LAP ' + fmt(bestLap) : '';
   $('spd').textContent = Math.round(Math.abs(P.vx) * 3.6);
   $('gear').textContent = P.reverse ? 'R' : Math.abs(P.vx) < 0.3 && !P.thr ? 'N' : String(P.gear + 1);
+  $('nos').firstElementChild.style.width = nitro * 100 + '%'; $('nos').firstElementChild.style.background = nitroOn ? '#ffffff' : '#35a7ff';
   $('rpm').firstElementChild.style.width = clamp((P.rpm - 1000) / 6800, 0, 1) * 100 + '%';
   $('rpm').firstElementChild.style.background = P.rpm > 6700 ? '#ff4d4d' : '#4dffa0';
   const m = $('msg');
@@ -561,7 +566,7 @@ function updateCamera(dt) {
     camPos.lerp(want, Math.min(1, dt * 9)); camera.position.copy(camPos);
     camLook.set(P.x + fx * 6, P.y + 1.15, P.z + fz * 6); camera.lookAt(camLook);
   }
-  const fov = 60 + clamp(sp * 0.22, 0, 20) - (camMode === 1 ? 0 : 0);
+  const fov = 60 + nitroFx * 10 + clamp(sp * 0.22, 0, 20) - (camMode === 1 ? 0 : 0);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, 0.1); camera.updateProjectionMatrix(); }
   // keep above ground
   const gy = groundY(camera.position.x, camera.position.z); if (camera.position.y < gy + 0.6) camera.position.y = gy + 0.6;
@@ -569,7 +574,7 @@ function updateCamera(dt) {
 
 // ------------------------------------------------------------------ flow
 function begin() {
-  initRace(); state = 'count'; showScreen(null); showHud(true); startAudio();
+  initRace(); nitro = 1; state = 'count'; showScreen(null); showHud(true); startAudio();
   prevState = 'race'; camPos.set(player.x, player.y + 3, player.z);
 }
 function showScreen(id) { for (const s of ['menu', 'end', 'pause']) $(s).classList.toggle('on', s === id); }
@@ -620,7 +625,7 @@ function update(dt) {
 }
 
 // ------------------------------------------------------------------ input / ui
-const map = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ArrowUp: 'gas', w: 'gas', W: 'gas', ArrowDown: 'brake', s: 'brake', S: 'brake', ' ': 'hb' };
+const map = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ArrowUp: 'gas', w: 'gas', W: 'gas', ArrowDown: 'brake', s: 'brake', S: 'brake', ' ': 'hb', Shift: 'nos', n: 'nos', N: 'nos' };
 window.addEventListener('keydown', (e) => {
   if (map[e.key]) { keys[map[e.key]] = 1; e.preventDefault(); }
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') togglePause();
@@ -677,7 +682,7 @@ function frame(now) {
 let menuCar = 0;
 requestAnimationFrame(frame);
 window.__car = {
-  get state() { return state; }, begin, keys, get P() { return player; }, get LEN() { return LEN; }, rankNow,
+  get state() { return state; }, get nitro() { return nitro; }, begin, keys, get P() { return player; }, get LEN() { return LEN; }, rankNow,
   warp() { player.total = LAPS * LEN - 60; },
   look(ahead) { const N = nearest(player.x, player.z, player.hint); const tp = trackPoint(N.s + ahead, 0, {}); return { lat: N.d, hErr: wrapAng(tp.psi - player.psi), pp: wrapAng(Math.atan2(tp.x - player.x, tp.z - player.z) - player.psi), k: K[N.i], v: tp.v }; }
 };
