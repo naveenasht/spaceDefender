@@ -89,3 +89,5 @@ Physics/graphics notes: cars and bikes use a tyre-grip model with an automatic g
 Enterable buildings: 12 office buildings with a green ENTRANCE sign sit around the ring road. Park (slow down), press `F` to get out, walk in (`W/S` walk, `A/D` turn, `Q/E` strafe, `Shift` run, drag to look), and use the cyan lift pad + `F` to change floors. `F` near your vehicle gets you back in.
 
 Downtown: a cluster of ~20 glass skyscrapers (110–330 m; slabs, stepped, round, twin and pyramid-topped towers with blinking red beacons) stands north-east of the ring road, reached by a straight avenue. Fly over them or drive between them.
+
+The Manor: a walled estate south-west of the ring road (follow the avenue from the ring's south-west side to the gate marked THE MANOR). It has a roundabout with a fountain, a pool, a garage with two cars and a two-storey mansion you can walk through, including a grand staircase you walk up (no lift needed).

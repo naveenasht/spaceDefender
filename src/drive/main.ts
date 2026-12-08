@@ -64,7 +64,7 @@ stars.frustumCulled = false;
 scene.add(stars);
 
 // shared emissive materials that switch on at night
-const lampMat = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xffe3a0, emissiveIntensity: 0 });
+const lampMat = new THREE.MeshStandardMaterial({ color: 0xf2e6c0, emissive: 0xffe3a0, emissiveIntensity: 0 });
 const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2cc, emissiveIntensity: 0.4 });
 const winMats: THREE.MeshStandardMaterial[] = [];
 let nightF = 0;
@@ -237,9 +237,11 @@ interface Enterable {
   cx: number; cz: number; theta: number; W: number; D: number; F: number;
   walls: Box2[][]; // local-space collision boxes per floor
   group: THREE.Group;
+  noLift?: boolean;
+  stairs?: { x0: number; x1: number; z0: number; z1: number; zb: number; zt: number };
 }
 const enterables: Enterable[] = [];
-const solids: { minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+const solids: { minX: number; maxX: number; minZ: number; maxZ: number; fence?: boolean }[] = [];
 
 function wallCanvas(): HTMLCanvasElement {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -282,12 +284,12 @@ const furn = [0x3b6ea5, 0xa5523b, 0x4c8b5a, 0x7b5ea7, 0xc9a227, 0x555a63].map((c
 const darkWood = mat(0x4a3322, 0.6);
 const leafMat2 = mat(0x2e7d32, 0.8), potMat = mat(0x8d5a3b, 0.8);
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
-function wallPlane(parent: THREE.Object3D, len: number, h: number, x: number, y: number, z: number, rotY: number, windows: boolean) {
+function wallPlane(parent: THREE.Object3D, len: number, h: number, x: number, y: number, z: number, rotY: number, windows: boolean, color?: number) {
   let m: THREE.Material = plainWall;
   if (windows) {
     const t = wallTex.clone(); t.needsUpdate = true; t.repeat.set(len / 4, h / 4);
-    m = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 });
-  }
+    m = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, ...(color !== undefined ? { color } : {}) });
+  } else if (color !== undefined) m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, h), m);
   mesh.position.set(x, y, z); mesh.rotation.y = rotY;
   mesh.castShadow = true; mesh.receiveShadow = true;
@@ -448,6 +450,21 @@ const pathMat = new THREE.MeshStandardMaterial({ map: tex(speckle('#9b9b97', ['#
   });
 }
 
+// ---------- estate location (built further down) ----------
+const ESTATE = { x: -390, z: -300 }; // mansion centre
+const EST = { x0: ESTATE.x - 62, x1: ESTATE.x + 76, z0: ESTATE.z - 62, z1: ESTATE.z + 62 };
+const EST_A = { x: EST.x1 + 40, z: ESTATE.z };
+function distSeg(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
+  const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+}
+const nearEstate = (x: number, z: number, pad: number) => {
+  const ang = Math.atan2(EST_A.z, EST_A.x), r0 = RING_R + ROAD_W / 2 + 1;
+  return (x > EST.x0 - pad && x < EST.x1 + pad && z > EST.z0 - pad && z < EST.z1 + pad)
+    || distSeg(x, z, Math.cos(ang) * r0, Math.sin(ang) * r0, EST_A.x, EST_A.z) < 12 + pad
+    || distSeg(x, z, EST_A.x, EST_A.z, EST.x1, ESTATE.z) < 12 + pad;
+};
+
 // ---------- downtown skyscrapers ----------
 const DOWNTOWN = { x: 452, z: 452 };
 const DT_R = 250;
@@ -590,7 +607,7 @@ for (let i = 0; i < 70; i++) {
   const d = RING_R + 40 + rnd() * 500;
   const w = 12 + rnd() * 20, h = 10 + rnd() * 70, dep = 12 + rnd() * 20;
   const x = Math.cos(a) * d, z = Math.sin(a) * d;
-  if (enterables.some((e) => Math.hypot(e.cx - x, e.cz - z) < 70) || Math.hypot(x - DOWNTOWN.x, z - DOWNTOWN.z) < DT_R + 30) continue;
+  if (enterables.some((e) => Math.hypot(e.cx - x, e.cz - z) < 70) || Math.hypot(x - DOWNTOWN.x, z - DOWNTOWN.z) < DT_R + 30 || nearEstate(x, z, 70)) continue;
   const f = facades[i % facades.length];
   const rx = Math.max(1, Math.round(w / 9)), ry = Math.max(1, Math.round(h / 9));
   const bm = new THREE.MeshStandardMaterial({
@@ -615,7 +632,7 @@ for (let i = 0; i < 400; i++) {
   const x = Math.cos(a) * d, z = Math.sin(a) * d;
   const rr = Math.hypot(x, z);
   if (Math.abs(rr - RING_R) < ROAD_W / 2 + 4) continue;
-  if (Math.hypot(x - DOWNTOWN.x, z - DOWNTOWN.z) < DT_R + 10) continue;
+  if (Math.hypot(x - DOWNTOWN.x, z - DOWNTOWN.z) < DT_R + 10 || nearEstate(x, z, 8)) continue;
   if (enterables.some((e) => {
     const dx = x - e.cx, dz = z - e.cz, c = Math.cos(e.theta), sn = Math.sin(e.theta);
     const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
@@ -630,6 +647,271 @@ for (let i = 0; i < 400; i++) {
   t.position.set(x, 0, z);
   scene.add(t);
   obstacles.push({ x, z, r: 0.9, h: 10 });
+}
+
+// ---------- the mansion estate ----------
+const rugMat = mat(0x7a1f2b, 0.95);
+const marble = mat(0xe8e6e0, 0.3);
+const stoneMat = mat(0x9a968c, 0.9);
+const creamMat = mat(0xf0e6d0, 0.85);
+const hedgeMat = mat(0x24602b, 0.95);
+const roofSlate = mat(0x3b4350, 0.6);
+const graniteMat = mat(0x2a2d33, 0.3, 0.2);
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x2aa8d8, roughness: 0.05, metalness: 0.1, emissive: 0x0a3a55, emissiveIntensity: 0.5 });
+const goldMat = mat(0xc9a227, 0.35, 0.8);
+
+function worldAABB(cx: number, cz: number, theta: number, x0: number, x1: number, z0: number, z1: number) {
+  const c = Math.cos(theta), s = Math.sin(theta);
+  const pts = [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].map(([x, z]) => [cx + x * c + z * s, cz - x * s + z * c]);
+  return { minX: Math.min(...pts.map((p) => p[0])), maxX: Math.max(...pts.map((p) => p[0])), minZ: Math.min(...pts.map((p) => p[1])), maxZ: Math.max(...pts.map((p) => p[1])) };
+}
+function roadBetween(ax: number, az: number, bx: number, bz: number, w: number, m: THREE.Material, y = 0.14, dashes = false) {
+  const L = Math.hypot(bx - ax, bz - az);
+  const g = new THREE.Group();
+  g.position.set((ax + bx) / 2, y, (az + bz) / 2);
+  g.rotation.y = Math.atan2(bx - ax, bz - az);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, L), m);
+  mesh.rotation.x = -Math.PI / 2; mesh.receiveShadow = true; g.add(mesh);
+  if (dashes) for (let s = -L / 2 + 8; s < L / 2 - 4; s += 14) {
+    const dd = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 6), dashMat);
+    dd.rotation.x = -Math.PI / 2; dd.position.set(0, 0.04, s); g.add(dd);
+  }
+  scene.add(g);
+}
+
+function makeMansion(cx: number, cz: number, nx: number, nz: number) {
+  const W = 44, D = 30, F = 2, H = F * FLOOR_H;
+  const theta = Math.atan2(nx, nz);
+  const g = new THREE.Group();
+  g.position.set(cx, 0, cz); g.rotation.y = theta;
+  scene.add(g);
+  const cream = 0xf0e6d0;
+  const walls: Box2[][] = [[], []];
+
+  // --- shell with real window openings; 4 m double-door gap on the front
+  wallPlane(g, W, H, 0, H / 2, -D / 2, 0, true, cream);
+  wallPlane(g, D, H, -W / 2, H / 2, 0, Math.PI / 2, true, cream);
+  wallPlane(g, D, H, W / 2, H / 2, 0, Math.PI / 2, true, cream);
+  wallPlane(g, 20, FLOOR_H, -12, FLOOR_H / 2, D / 2, 0, true, cream);
+  wallPlane(g, 20, FLOOR_H, 12, FLOOR_H / 2, D / 2, 0, true, cream);
+  wallPlane(g, 4, 0.8, 0, 3.6, D / 2, 0, false, cream);
+  wallPlane(g, W, FLOOR_H, 0, FLOOR_H * 1.5, D / 2, 0, true, cream);
+  for (let k = 0; k < F; k++) {
+    walls[k].push(
+      { x0: -W / 2 - 0.3, x1: W / 2 + 0.3, z0: -D / 2 - 0.3, z1: -D / 2 + 0.15 },
+      { x0: -W / 2 - 0.3, x1: -W / 2 + 0.15, z0: -D / 2, z1: D / 2 },
+      { x0: W / 2 - 0.15, x1: W / 2 + 0.3, z0: -D / 2, z1: D / 2 },
+    );
+    if (k === 0) walls[0].push({ x0: -W / 2 - 0.3, x1: -2, z0: D / 2 - 0.15, z1: D / 2 + 0.3 }, { x0: 2, x1: W / 2 + 0.3, z0: D / 2 - 0.15, z1: D / 2 + 0.3 });
+    else walls[1].push({ x0: -W / 2 - 0.3, x1: W / 2 + 0.3, z0: D / 2 - 0.15, z1: D / 2 + 0.3 });
+  }
+
+  // --- slabs (first floor has a stairwell opening)
+  const mkFloor = (w: number, d: number) => {
+    const t = woodTex.clone(); t.needsUpdate = true; t.repeat.set(w / 3, d / 3);
+    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.45 });
+  };
+  const slabPiece = (w: number, d: number, x: number, z: number, k: number, top?: THREE.Material) => {
+    const m = new THREE.Mesh(unitBox, [plainWall, plainWall, top ?? mkFloor(w, d), ceilMat, plainWall, plainWall]);
+    m.scale.set(w, 0.3, d); m.position.set(x, k * FLOOR_H + SLAB_TOP - 0.15, z);
+    m.receiveShadow = true; m.castShadow = true; g.add(m);
+  };
+  slabPiece(W + 0.5, D + 0.5, 0, 0, 0);
+  slabPiece(W + 0.5, D + 0.5, 0, 0, 2, roofMat);
+  const ox0 = -3.2, ox1 = 3.2, oz0 = -12, oz1 = -2; // stairwell opening
+  slabPiece(W / 2 + 0.25 + ox0, D + 0.5, (-W / 2 - 0.25 + ox0) / 2, 0, 1);
+  slabPiece(W / 2 + 0.25 - ox1, D + 0.5, (W / 2 + 0.25 + ox1) / 2, 0, 1);
+  slabPiece(ox1 - ox0, D / 2 + 0.25 - oz1, 0, (oz1 + D / 2 + 0.25) / 2, 1);
+  slabPiece(ox1 - ox0, oz0 + D / 2 + 0.25, 0, (-D / 2 - 0.25 + oz0) / 2, 1);
+
+  // --- partitions: foyer in the middle, four rooms per floor, 3 m doorways
+  const part = (k: number, x0: number, x1: number, z0: number, z1: number) => {
+    const y0 = floorY(k);
+    const m = new THREE.Mesh(unitBox, creamMat);
+    m.scale.set(x1 - x0, FLOOR_H - 0.35, z1 - z0); m.position.set((x0 + x1) / 2, y0 + (FLOOR_H - 0.35) / 2, (z0 + z1) / 2);
+    m.castShadow = m.receiveShadow = true; g.add(m);
+    walls[k].push({ x0, x1, z0, z1 });
+  };
+  for (let k = 0; k < F; k++) {
+    for (const sx of [-7, 7]) for (const [a, b] of [[-15, -9], [-6, 6], [9, 15]] as [number, number][]) part(k, sx - 0.15, sx + 0.15, a, b);
+    part(k, -22, -7, -0.15, 0.15); part(k, 7, 22, -0.15, 0.15);
+  }
+
+  // --- grand staircase (walkable ramp, see stepWalker) with rails
+  const y0 = floorY(0);
+  for (let i = 0; i < 20; i++) {
+    const h = 0.2 * (i + 1);
+    const st = new THREE.Mesh(unitBox, marble); st.scale.set(6, h, 0.5); st.position.set(0, y0 + h / 2, -2 - 0.5 * (i + 0.5));
+    st.castShadow = st.receiveShadow = true; g.add(st);
+  }
+  for (const sx of [-1, 1]) {
+    const rail = new THREE.Mesh(unitBox, darkWood); rail.scale.set(0.2, 0.9, 10); rail.position.set(sx * 3.2, y0 + 2.4, -7);
+    rail.rotation.x = -Math.atan2(4, 10) * 0; g.add(rail);
+    walls[0].push({ x0: sx * 3.2 - 0.2, x1: sx * 3.2 + 0.2, z0: -12, z1: -2 });
+    walls[1].push({ x0: sx * 3.2 - 0.2, x1: sx * 3.2 + 0.2, z0: -12, z1: -2 });
+  }
+  walls[1].push({ x0: -3.4, x1: 3.4, z0: -2.2, z1: -1.8 });
+
+  // --- furniture helper (axis-aligned, collides)
+  const item = (k: number, w: number, h: number, d: number, m: THREE.Material, x: number, z: number, y = 0, collide = true) => {
+    const mesh = new THREE.Mesh(unitBox, m);
+    mesh.scale.set(w, h, d); mesh.position.set(x, floorY(k) + y + h / 2, z); mesh.castShadow = false; g.add(mesh);
+    if (collide) walls[k].push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+  };
+  const plant = (k: number, x: number, z: number) => {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.24, 0.55, 10), potMat); pot.position.set(x, floorY(k) + 0.28, z); g.add(pot);
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), leafMat2); leaf.position.set(x, floorY(k) + 1.15, z); g.add(leaf);
+    walls[k].push({ x0: x - 0.45, x1: x + 0.45, z0: z - 0.45, z1: z + 0.45 });
+  };
+  const chandelier = (k: number, x: number, z: number) => {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), panelMat); s.position.set(x, floorY(k) + 3.2, z); g.add(s);
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.07, 6, 20), goldMat); r.rotation.x = Math.PI / 2; r.position.set(x, floorY(k) + 3.0, z); g.add(r);
+    const panel = new THREE.Mesh(unitBox, panelMat); panel.scale.set(1.4, 0.06, 1.4); panel.position.set(x, floorY(k) + 3.86, z); g.add(panel);
+  };
+  const [sofa, sofa2, sofa3] = [furn[0], furn[1], furn[4]];
+
+  // ground floor — foyer
+  item(0, 3.2, 0.02, 14, rugMat, 0, 8, 0, false);
+  plant(0, -5.5, 13.5); plant(0, 5.5, 13.5); plant(0, -5.5, -13.5); plant(0, 5.5, -13.5);
+  chandelier(0, 0, 7); chandelier(0, 0, -8);
+  // living room (front-left)
+  item(0, 1.4, 1.5, 5, stoneMat, -21.2, 7.5); item(0, 1.8, 0.15, 5.4, darkWood, -21.0, 7.5, 1.5, false);
+  item(0, 9, 0.02, 5.5, rugMat, -14.5, 8, 0, false);
+  item(0, 3.4, 0.5, 1.1, sofa, -14.5, 11.6); item(0, 3.4, 0.6, 0.28, sofa, -14.5, 12.1, 0.5, false);
+  item(0, 3.4, 0.5, 1.1, sofa2, -14.5, 4.4); item(0, 3.4, 0.6, 0.28, sofa2, -14.5, 3.9, 0.5, false);
+  item(0, 2, 0.4, 1, darkWood, -14.5, 8); item(0, 1, 0.55, 1, sofa3, -19, 8); plant(0, -8.2, 14); plant(0, -8.2, 1);
+  chandelier(0, -14.5, 7.5);
+  // dining room (back-left)
+  item(0, 9, 0.8, 1.6, darkWood, -14.5, -7.5);
+  for (const sx of [-3.2, -1.1, 1.1, 3.2]) for (const sz of [-1.5, 1.5]) item(0, 0.55, 0.95, 0.55, sofa3, -14.5 + sx, -7.5 + sz);
+  item(0, 3, 1.1, 0.5, darkWood, -14.5, -14.5); plant(0, -20.5, -13.8); plant(0, -8.2, -1.5);
+  chandelier(0, -14.5, -7.5);
+  // library (front-right)
+  for (const z of [3.8, 11]) item(0, 0.6, 2.6, 6.2, darkWood, 21.3, z);
+  item(0, 8, 2.6, 0.6, darkWood, 14.5, 14.2);
+  item(0, 2.3, 0.8, 1.1, darkWood, 14, 3.4); item(0, 0.6, 0.9, 0.6, sofa, 14, 4.7);
+  item(0, 1.2, 0.5, 1.2, furn[3], 12.5, 9.5); item(0, 1.2, 0.5, 1.2, furn[3], 16.5, 9.5); item(0, 5, 0.02, 3.5, rugMat, 14.5, 9.5, 0, false);
+  const globe = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 10), goldMat); globe.position.set(14.7, floorY(0) + 1.05, 3.4); g.add(globe);
+  chandelier(0, 14.5, 7.5);
+  // kitchen (back-right)
+  item(0, 13, 0.95, 0.75, graniteMat, 14.5, -14.4); item(0, 4.2, 0.95, 1.6, graniteMat, 14.5, -8);
+  item(0, 1.1, 2.1, 0.95, metalMat, 21.3, -4);
+  for (const sx of [-1.3, 0, 1.3]) item(0, 0.5, 0.75, 0.5, furn[5], 14.5 + sx, -6.1);
+  chandelier(0, 14.5, -7.5);
+
+  // first floor
+  chandelier(1, 0, 8); chandelier(1, 0, -8);
+  plant(1, -5.5, 13.5); plant(1, 5.5, 13.5); plant(1, 5.5, -13.5);
+  const bed = (x: number, z: number, headX: number) => {
+    item(1, 2.4, 0.55, 2.2, sofa2, x, z); item(1, 0.25, 1.4, 2.4, darkWood, headX, z); item(1, 0.7, 0.55, 0.7, darkWood, x, z - 1.9); item(1, 0.7, 0.55, 0.7, darkWood, x, z + 1.9);
+  };
+  bed(-19.4, 8, -20.8); item(1, 3.2, 2.2, 0.7, darkWood, -12, 0.7); item(1, 6, 0.02, 4, rugMat, -14, 8, 0, false); chandelier(1, -14.5, 7.5);
+  bed(-19.4, -8, -20.8); item(1, 1.8, 0.8, 0.9, darkWood, -11, -14); chandelier(1, -14.5, -7.5);
+  bed(19.4, 8, 20.8); item(1, 1.8, 0.8, 0.9, darkWood, 11, 14); chandelier(1, 14.5, 7.5);
+  bed(19.4, -8, 20.8); item(1, 3.2, 2.2, 0.7, darkWood, 12, -0.7); chandelier(1, 14.5, -7.5);
+
+  // --- exterior: portico, steps, roof, chimneys
+  const ZP = D / 2 + 3.5;
+  for (const sx of [-6.5, -3.5, 3.5, 6.5]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 5.4, 14), marble); col.position.set(sx, 2.8, ZP + 1.6); col.castShadow = true; g.add(col);
+    walls[0].push({ x0: sx - 0.5, x1: sx + 0.5, z0: ZP + 1.1, z1: ZP + 2.1 });
+  }
+  bx(g, 16, 0.5, 7.5, creamMat, 0, 5.7, D / 2 + 3.75, true);
+  for (let i = 0; i < 3; i++) bx(g, 15 - i * 0.6, 0.12, 1.2, stoneMat, 0, 0.14 - i * 0.04, D / 2 + 7.5 + i * 0.1 - 0.4 + i * 0.6 - 0.8);
+  for (const sx of [-2.8, 2.8]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.5, 0.3), lampMat); l.position.set(sx, 2.8, D / 2 + 0.25); g.add(l); }
+  const prof = new THREE.Shape();
+  prof.moveTo(-(D / 2 + 1.4), 0); prof.lineTo(D / 2 + 1.4, 0); prof.lineTo(0, 6); prof.closePath();
+  const roofGeo = new THREE.ExtrudeGeometry(prof, { depth: W + 2, bevelEnabled: false });
+  roofGeo.translate(0, 0, -(W + 2) / 2);
+  const roof = new THREE.Mesh(roofGeo, roofSlate); roof.rotation.y = Math.PI / 2; roof.position.y = H + 0.3; roof.castShadow = roof.receiveShadow = true; g.add(roof);
+  for (const [chx, chz] of [[-14, -4], [15, 5]]) bx(g, 1.8, 6, 1.8, stoneMat, chx, H + 4, chz, true);
+  // pediment over the portico
+  const ped = new THREE.Shape(); ped.moveTo(-8, 0); ped.lineTo(8, 0); ped.lineTo(0, 3.4); ped.closePath();
+  const pedGeo = new THREE.ExtrudeGeometry(ped, { depth: 0.6, bevelEnabled: false });
+  const pedMesh = new THREE.Mesh(pedGeo, creamMat); pedMesh.position.set(0, 5.95, D / 2 + 7.2); pedMesh.castShadow = true; g.add(pedMesh);
+
+  // register (footprint + portico for vehicles; no lift, stairs instead)
+  solids.push(worldAABB(cx, cz, theta, -W / 2 - 0.6, W / 2 + 0.6, -D / 2 - 0.6, D / 2 + 0.6));
+  solids.push(worldAABB(cx, cz, theta, -8, 8, D / 2, D / 2 + 8));
+  obstacles.push({ x: cx, z: cz, r: Math.hypot(W, D) * 0.55, h: H + 8, planeOnly: true });
+  enterables.push({ cx, cz, theta, W, D, F, walls, group: g, noLift: true, stairs: { x0: -3, x1: 3, z0: -12, z1: -2, zb: -2, zt: -12 } });
+}
+
+{
+  const gz = ESTATE.z;
+  // lawn, walls and gate
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(EST.x1 - EST.x0, EST.z1 - EST.z0), new THREE.MeshStandardMaterial({ map: tex(speckle('#3f8f3d', ['#2f7a2f', '#56a64a', '#6bb55a', '#2a6e2c'], 3500), 34, 31), roughness: 0.95 }));
+  lawn.rotation.x = -Math.PI / 2; lawn.position.set((EST.x0 + EST.x1) / 2, 0.08, (EST.z0 + EST.z1) / 2); lawn.receiveShadow = true; scene.add(lawn);
+  const wall = (x0: number, x1: number, z0: number, z1: number) => {
+    bx(scene, x1 - x0, 2.6, z1 - z0, stoneMat, (x0 + x1) / 2, 1.3, (z0 + z1) / 2, true);
+    solids.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, fence: true });
+  };
+  wall(EST.x0, EST.x1, EST.z0 - 0.4, EST.z0 + 0.4); wall(EST.x0, EST.x1, EST.z1 - 0.4, EST.z1 + 0.4);
+  wall(EST.x0 - 0.4, EST.x0 + 0.4, EST.z0, EST.z1);
+  wall(EST.x1 - 0.4, EST.x1 + 0.4, EST.z0, gz - 4.5); wall(EST.x1 - 0.4, EST.x1 + 0.4, gz + 4.5, EST.z1);
+  for (const sz of [-5.2, 5.2]) {
+    bx(scene, 1.6, 5.4, 1.6, stoneMat, EST.x1, 2.7, gz + sz, true);
+    solids.push({ minX: EST.x1 - 0.8, maxX: EST.x1 + 0.8, minZ: gz + sz - 0.8, maxZ: gz + sz + 0.8, fence: true });
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10), lampMat); lamp.position.set(EST.x1, 5.9, gz + sz); scene.add(lamp);
+  }
+  bx(scene, 0.5, 0.5, 10.4, goldMat, EST.x1, 5.3, gz, true);
+  const gsign = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.2), new THREE.MeshBasicMaterial({ map: tex(signCanvas('THE MANOR'), 1, 1), toneMapped: false, side: THREE.DoubleSide }));
+  gsign.rotation.y = Math.PI / 2; gsign.position.set(EST.x1 + 0.3, 4.6, gz); scene.add(gsign);
+
+  // avenue from the ring road, driveway, roundabout with fountain
+  const asphalt = (w: number, L: number) => new THREE.MeshStandardMaterial({ map: tex(asphaltCv, w / 4, L / 4), roughness: 0.9 });
+  const gravel = (w: number, L: number) => new THREE.MeshStandardMaterial({ map: tex(speckle('#b5ab94', ['#a39a83', '#c6bda6', '#8f8670'], 2200), w / 4, L / 4), roughness: 0.95 });
+  const a1 = EST_A, p0x = Math.cos(Math.atan2(a1.z, a1.x)) * (RING_R + ROAD_W / 2 + 1), p0z = Math.sin(Math.atan2(a1.z, a1.x)) * (RING_R + ROAD_W / 2 + 1);
+  roadBetween(p0x, p0z, a1.x, a1.z, 14, asphalt(14, Math.hypot(a1.x - p0x, a1.z - p0z)), 0.14, true);
+  roadBetween(a1.x, gz, EST.x1 + 1, gz, 14, asphalt(14, a1.x - EST.x1), 0.14, true);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(9, 24), asphalt(18, 18)); disc.rotation.x = -Math.PI / 2; disc.position.set(a1.x, 0.14, gz); scene.add(disc);
+  const FX = ESTATE.x + 45;
+  roadBetween(EST.x1, gz, FX + 10, gz, 9, gravel(9, EST.x1 - FX), 0.12);
+  const rbRing = new THREE.Mesh(new THREE.RingGeometry(4.6, 10.5, 40), gravel(20, 20)); rbRing.rotation.x = -Math.PI / 2; rbRing.position.set(FX, 0.125, gz); rbRing.receiveShadow = true; scene.add(rbRing);
+  roadBetween(FX - 10, gz, ESTATE.x + 23.5, gz, 9, gravel(9, FX - 10 - ESTATE.x), 0.12);
+  // fountain
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4, 0.8, 28), stoneMat); basin.position.set(FX, 0.4, gz); basin.castShadow = true; scene.add(basin);
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 0.05, 28), waterMat); water.position.set(FX, 0.8, gz); scene.add(water);
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 2.4, 12), stoneMat); pillar.position.set(FX, 1.9, gz); pillar.castShadow = true; scene.add(pillar);
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 0.7, 0.4, 20), stoneMat); bowl.position.set(FX, 2.9, gz); scene.add(bowl);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.05, 20), waterMat); top.position.set(FX, 3.12, gz); scene.add(top);
+  obstacles.push({ x: FX, z: gz, r: 4.2, h: 4 });
+
+  // garage with two parked cars, open to the south side of the drive
+  const GX = ESTATE.x + 8, GZ = ESTATE.z + 38;
+  roadBetween(FX - 3, gz + 10, GX + 10, GZ - 0.5, 7, gravel(7, 40), 0.12);
+  bx(scene, 16, 0.2, 12, stoneMat, GX + 8, 0.1, GZ + 6);
+  bx(scene, 16.6, 0.5, 12.6, creamMat, GX + 8, 5.25, GZ + 6, true);
+  for (const [x, z, w, d] of [[GX + 8, GZ + 12.2, 16.6, 0.4], [GX - 0.2, GZ + 6, 0.4, 12.6], [GX + 16.2, GZ + 6, 0.4, 12.6]] as number[][]) {
+    bx(scene, w, 5, d, creamMat, x, 2.5, z, true);
+    solids.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+  }
+  for (const [cxg, colr] of [[GX + 4, 0x15151a], [GX + 12, 0xc9a227]] as [number, number][]) {
+    const car = buildCar(colr); car.position.set(cxg, 0.15, GZ + 7); scene.add(car);
+  }
+
+  // pool behind the house (west side)
+  const PX = ESTATE.x - 35;
+  bx(scene, 24, 0.1, 15, stoneMat, PX, 0.13, gz);
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(16, 8), waterMat); pool.rotation.x = -Math.PI / 2; pool.position.set(PX, 0.2, gz); scene.add(pool);
+  for (const sz of [-6, -5.1, 5.1, 6]) bx(scene, 1.6, 0.35, 0.6, creamMat, PX - 5 + (sz > 0 ? 0 : 3), 0.3, gz + sz * 1.0);
+
+  // garden: trimmed hedges along the drive, topiary, lamp posts, trees
+  for (const sz of [-8, 8]) {
+    bx(scene, 20, 1.3, 1.1, hedgeMat, ESTATE.x + 56, 0.75, gz + sz, true);
+    solids.push({ minX: ESTATE.x + 46, maxX: ESTATE.x + 66, minZ: gz + sz - 0.55, maxZ: gz + sz + 0.55, fence: true });
+  }
+  for (const [tx, tz] of [[-8, -12], [-8, 12], [-24, -22], [-24, 22], [25, -14], [30, 18], [60, -30], [60, 40], [-50, 40], [-50, -40], [10, -40], [40, -45]]) {
+    const t = new THREE.Group();
+    const tr = new THREE.Mesh(trunkGeo, trunkMat); tr.position.y = 1.5; const lf = new THREE.Mesh(leafGeo, leafMat); lf.position.y = 6;
+    tr.castShadow = lf.castShadow = true; t.add(tr, lf); t.position.set(ESTATE.x + tx, 0, gz + tz); scene.add(t);
+    obstacles.push({ x: ESTATE.x + tx, z: gz + tz, r: 0.9, h: 10 });
+  }
+  for (const [tx, tz] of [[30, -5.5], [30, 5.5], [46, -13], [46, 13]]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.8, 8), poleMat); post.position.set(ESTATE.x + tx, 0.9, gz + tz); scene.add(post);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), lampMat); b.position.set(ESTATE.x + tx, 1.95, gz + tz); scene.add(b);
+  }
+  makeMansion(ESTATE.x, ESTATE.z, 1, 0);
 }
 
 // far mountains
@@ -1265,6 +1547,7 @@ const toWorld = (b: Enterable, lx: number, lz: number): [number, number] => {
   return [b.cx + lx * c + lz * s, b.cz - lx * s + lz * c];
 };
 function nearLift(b: Enterable) {
+  if (b.noLift) return false;
   const [lx, lz] = toLocal(b, walker.x, walker.z);
   return Math.hypot(lx, lz - (-b.D / 2 + 2.5)) < 2.4;
 }
@@ -1297,6 +1580,12 @@ function stepWalker(dt: number) {
   // collisions
   const R = 0.4;
   if (!inside) {
+    for (const q of solids) {
+      if (!q.fence) continue;
+      const qx = Math.max(q.minX, Math.min(w.x, q.maxX)), qz = Math.max(q.minZ, Math.min(w.z, q.maxZ));
+      const dx = w.x - qx, dz = w.z - qz, d = Math.hypot(dx, dz);
+      if (d < R && d > 1e-6) { const n = (R - d) / d; w.x += dx * n; w.z += dz * n; }
+    }
     for (const o of obstacles) {
       if (o.planeOnly) continue;
       const dx = w.x - o.x, dz = w.z - o.z, d = Math.hypot(dx, dz);
@@ -1316,7 +1605,15 @@ function stepWalker(dt: number) {
     }
     [w.x, w.z] = toWorld(b, lx, lz);
   }
-  w.y += ((inside ? floorY(w.floor) : 0) - w.y) * Math.min(1, dt * 10);
+  let ty = inside ? floorY(w.floor) : 0;
+  if (inside && inside.stairs) {
+    const st = inside.stairs, [slx, slz] = toLocal(inside, w.x, w.z);
+    if (slx > st.x0 && slx < st.x1 && slz > st.z0 && slz < st.z1) {
+      const t = THREE.MathUtils.clamp((st.zb - slz) / (st.zb - st.zt), 0, 1);
+      ty = floorY(0) + t * FLOOR_H; w.floor = t > 0.5 ? 1 : 0;
+    }
+  }
+  w.y += (ty - w.y) * Math.min(1, dt * 14);
 
   // model
   person.m.position.set(w.x, w.y, w.z);
