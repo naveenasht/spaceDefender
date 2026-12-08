@@ -1,28 +1,76 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Space Attacker</title>
-    <style>
-      html, body {
-        margin: 0;
-        padding: 0;
-        background: #000;
-        overflow: hidden;
-        height: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-family: 'Courier New', monospace;
-      }
-      #app {
-        line-height: 0;
-      }
-    </style>
-  </head>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Naveen's Game Arcade</title>
+  <meta name="description" content="Play Space Attacker, Flight Simulator and Drive Sim in your browser." />
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; font-family: 'Courier New', monospace; color: #c9d6e3;
+      background: radial-gradient(ellipse at 50% -10%, #12284a 0%, #05070d 60%) fixed; }
+    header { text-align: center; padding: 56px 16px 16px; }
+    h1 { margin: 0; font-size: clamp(32px, 7vw, 64px); letter-spacing: 5px; color: #7cf7ff; text-shadow: 0 0 22px #4dc9ff; }
+    header p { color: #9fb3c8; margin: 10px 0 0; }
+    main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 56px; display: grid; gap: 20px;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    a.card { display: flex; flex-direction: column; text-decoration: none; color: inherit; background: #0b1626cc;
+      border: 2px solid #2f4b6b; border-radius: 8px; overflow: hidden; transition: transform .15s, border-color .15s, box-shadow .15s; }
+    a.card:hover, a.card:focus-visible { transform: translateY(-4px); border-color: var(--c); box-shadow: 0 0 22px var(--c); outline: none; }
+    .art { height: 150px; display: flex; align-items: center; justify-content: center; font-size: 68px; background: var(--g); }
+    .body { padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+    h2 { margin: 0; font-size: 20px; letter-spacing: 2px; color: var(--c); }
+    .body p { margin: 0; font-size: 13px; line-height: 1.55; color: #9fb3c8; flex: 1; }
+    .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tags span { font-size: 11px; border: 1px solid #2f4b6b; border-radius: 10px; padding: 2px 8px; color: #9fb3c8; }
+    .play { margin-top: 4px; text-align: center; padding: 9px; border: 2px solid var(--c); color: var(--c); letter-spacing: 3px; border-radius: 4px; }
+    a.card:hover .play { background: var(--c); color: #05070d; }
+    footer { text-align: center; padding: 0 16px 36px; font-size: 12px; color: #5d7690; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>GAME ARCADE</h1>
+    <p>Pick a game. Everything runs right in your browser, on desktop or phone.</p>
+  </header>
+  <main>
+    <a class="card" href="./space-attacker/" style="--c:#7cf7ff;--g:linear-gradient(135deg,#0a1a33,#1b2f5e)">
+      <div class="art">🚀</div>
+      <div class="body">
+        <h2>SPACE ATTACKER</h2>
+        <p>The original top-down space shooter. Pick a ship and laser, unlock gear with coins and survive five sectors.</p>
+        <div class="tags"><span>2D</span><span>Shooter</span><span>Keyboard · Touch</span></div>
+        <div class="play">PLAY</div>
+      </div>
+    </a>
+    <a class="card" href="./games/space-attacker-3d.html" style="--c:#ff7ce5;--g:linear-gradient(135deg,#1a0a33,#4a1b5e)">
+      <div class="art">👾</div>
+      <div class="body">
+        <h2>SPACE ATTACKER 3D</h2>
+        <p>The same shooter rebuilt in full 3D with the same ships, lasers, power-ups and sectors.</p>
+        <div class="tags"><span>3D</span><span>Shooter</span><span>Keyboard · Touch</span></div>
+        <div class="play">PLAY</div>
+      </div>
+    </a>
+    <a class="card" href="./games/flight-simulator.html" style="--c:#ffcf5c;--g:linear-gradient(135deg,#3a2a0a,#c76a2a)">
+      <div class="art">✈️</div>
+      <div class="body">
+        <h2>FLIGHT SIMULATOR</h2>
+        <p>Take off, fly ring missions and land. Four aircraft, changing weather and day, sunset or night flying.</p>
+        <div class="tags"><span>3D</span><span>Simulator</span><span>Keyboard · Touch</span></div>
+        <div class="play">PLAY</div>
+      </div>
+    </a>
+    <a class="card" href="./games/drive-sim.html" style="--c:#4dffa0;--g:linear-gradient(135deg,#0a2a1a,#1b5e4a)">
+      <div class="art">🏎️</div>
+      <div class="body">
+        <h2>DRIVE SIM</h2>
+        <p>A 3D sandbox with a car, motorbike and plane. Explore the city, skyscrapers and a walkable mansion with a basement.</p>
+        <div class="tags"><span>3D</span><span>Open world</span><span>Keyboard · Touch</span></div>
+        <div class="play">PLAY</div>
+      </div>
+    </a>
+  </main>
+  <footer>Built with Claude · Press the browser back button to return to the arcade</footer>
+</body>
 </html>
