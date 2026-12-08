@@ -67,11 +67,12 @@ const sky = new THREE.Mesh(
   new THREE.SphereGeometry(7000, 32, 16),
   new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x2a6fd6) }, hor: { value: HORIZON }, sunDir: { value: SUN }, sunAmt: { value: 1 }, flash: { value: 0 } },
+    uniforms: { top: { value: new THREE.Color(0x2a6fd6) }, hor: { value: HORIZON }, sunDir: { value: SUN }, sunAmt: { value: 1 }, flash: { value: 0 }, sunC: { value: new THREE.Color(1, 0.9, 0.7) }, glow: { value: 0 } },
     vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
-    fragmentShader: `varying vec3 vP; uniform vec3 top, hor, sunDir; uniform float sunAmt, flash;
+    fragmentShader: `varying vec3 vP; uniform vec3 top, hor, sunDir; uniform float sunAmt, flash, glow; uniform vec3 sunC;
       void main(){ float h = clamp(vP.y, 0.0, 1.0); vec3 c = mix(hor, top, pow(h, 0.55));
-        float s = max(dot(normalize(vP), sunDir), 0.0); c += vec3(1.0,0.9,0.7)*(pow(s,700.0)*4.0 + pow(s,10.0)*0.22)*sunAmt; c += vec3(0.75,0.8,1.0)*flash;
+        float s = max(dot(normalize(vP), sunDir), 0.0); c += sunC*(pow(s,700.0)*4.0 + pow(s,10.0)*0.22)*sunAmt;
+        vec2 hd = normalize(vP.xz + 1e-4); vec2 sd = normalize(sunDir.xz + 1e-4); c += sunC * pow(max(dot(hd, sd), 0.0), 3.0) * pow(1.0 - h, 3.0) * glow; c += vec3(0.75,0.8,1.0)*flash;
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -80,6 +81,11 @@ const sky = new THREE.Mesh(
 sky.renderOrder = -1;
 scene.add(sky);
 
+const STAR_COUNT = 1800, starArr = new Float32Array(STAR_COUNT * 3);
+for (let i = 0; i < STAR_COUNT; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = Math.sqrt(1 - u * u) * 6500; starArr[i * 3] = Math.cos(a) * r; starArr[i * 3 + 1] = Math.abs(u) * 6500 * 0.98 + 120; starArr[i * 3 + 2] = Math.sin(a) * r; }
+const starGeo = new THREE.BufferGeometry(); starGeo.setAttribute("position", new THREE.BufferAttribute(starArr, 3));
+const starPts = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.8, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+starPts.renderOrder = -1; starPts.frustumCulled = false; scene.add(starPts);
 const water = new THREE.Mesh(
   new THREE.PlaneGeometry(30000, 30000).rotateX(-Math.PI / 2),
   new THREE.MeshStandardMaterial({ color: 0x1f6a99, roughness: 0.18, metalness: 0.1 }),
@@ -89,6 +95,7 @@ scene.add(water);
 // ---------- terrain chunks ----------
 const CHUNK = 1000, RES = 56, RAD = 3;
 const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const townMat = new THREE.PointsMaterial({ color: 0xffd890, size: 3.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false });
 const treeGeo = new THREE.ConeGeometry(4, 15, 6).translate(0, 7.5, 0);
 const treeMat = new THREE.MeshLambertMaterial({ color: 0x2c6a35 });
 const chunks = new Map();
@@ -149,12 +156,22 @@ function buildChunk(cx, cz) {
     im.frustumCulled = false;
     grp.add(im);
   }
+  // village lights (visible after dark)
+  const lp = [];
+  for (let t = 0; t < 40; t++) {
+    const wx = x0 + (hash(cx * 91 + t, cz * 13 + 5) - 0.5) * CHUNK, wz = z0 + (hash(cx * 29 + 7, cz * 97 + t) - 0.5) * CHUNK;
+    if (fbm(wx * 0.0018 + 40, wz * 0.0018 + 40, 3) < 0.58) continue;
+    const h = heightAt(wx, wz); if (h < 9 || h > 220 || normalAt(wx, wz, nrm).y < 0.93) continue;
+    if (Math.hypot(Math.max(Math.abs(wx) - 90, 0), Math.max(Math.abs(wz) - RW_LEN / 2 - 150, 0)) < 150) continue;
+    for (let k = 0; k < 9; k++) { const ox = (hash(t, k + cx) - 0.5) * 120, oz = (hash(k + cz, t) - 0.5) * 120; lp.push(wx - x0 + ox, heightAt(wx + ox, wz + oz) + 2, wz - z0 + oz); }
+  }
+  if (lp.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3)); const pts = new THREE.Points(lg, townMat); pts.frustumCulled = false; grp.add(pts); }
   scene.add(grp);
   chunks.set(cx + "," + cz, grp);
 }
 function dropChunk(key) {
   const grp = chunks.get(key);
-  grp.traverse((o) => { if (o.isMesh && o.geometry !== treeGeo) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
+  grp.traverse((o) => { if (o.isMesh && o.geometry !== treeGeo) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.isPoints) o.geometry.dispose(); });
   scene.remove(grp); chunks.delete(key);
 }
 function updateChunks(px, pz, budget) {
@@ -193,9 +210,17 @@ const box = (w, h, d, color, x, y, z) => { const m = new THREE.Mesh(new THREE.Bo
 box(30, 10, 40, 0xb9b2a5, -90, 0, 150); box(30, 10, 40, 0xb9b2a5, -90, 0, 210);
 box(12, 6, 24, 0xd0d0d0, -70, 0, 20);
 box(7, 22, 7, 0xd8d8d8, -100, 0, -60); box(11, 5, 11, 0x6fb7e0, -100, 22, -60);
-for (let i = -7; i <= 7; i++) { // edge lights
-  box(0.6, 0.6, 0.6, 0xffe9a0, -23, 0.2, i * 100); box(0.6, 0.6, 0.6, 0xffe9a0, 23, 0.2, i * 100);
+const towerCab = box(11, 5, 11, 0x6fb7e0, -100, 22, -60); // (re-tinted at night below)
+const airportLights = new THREE.Group(); scene.add(airportLights);
+{
+  const g = new THREE.SphereGeometry(0.8, 8, 6), mk = (c) => new THREE.MeshBasicMaterial({ color: c, fog: false }), mW = mk(0xfff1c0), mG = mk(0x44ff77), mR = mk(0xff4040), mA = mk(0xffffff);
+  const put = (m, x, z, y = 0.5) => { const l = new THREE.Mesh(g, m); l.position.set(x, AIRPORT_H + y, z); airportLights.add(l); };
+  for (let z = -730; z <= 730; z += 50) { put(mW, -22, z); put(mW, 22, z); }
+  for (let x = -20; x <= 20; x += 5) { put(mG, x, 748); put(mR, x, -748); }
+  for (let z = 770; z <= 1250; z += 40) put(mA, 0, z, 0.8 + (z - 770) * 0.01);
+  for (const z of [-400, 0, 400]) for (const x of [-3, 3]) put(mW, x, z, 0.3);
 }
+airportLights.visible = false;
 
 // ---------- clouds ----------
 function cloudTexture() {
@@ -301,6 +326,9 @@ function buildModel(id) {
     add(body, new THREE.BoxGeometry(0.14, 2.6, 1.9), mBlue, 0, 1.7, 4.4); add(body, new THREE.BoxGeometry(4.6, 0.1, 1.1), mWhite, 0, 3.0, 4.6);
   }
   ref.gear = makeGear(body);
+  const nav = (c, x, y, z, r = 0.14) => add(body, new THREE.SphereGeometry(r, 8, 6), new THREE.MeshBasicMaterial({ color: c, fog: false }), x, y, z);
+  nav(0xff2a2a, -PL.half, 0.3, -0.3); nav(0x2aff55, PL.half, 0.3, -0.3); ref.strobe = nav(0xffffff, 0, PL.tail[1] + 0.3, PL.tail[2] + 0.4, 0.2);
+  ref.spot = new THREE.SpotLight(0xfff4d6, 0, 900, 0.32, 0.5, 1); ref.spot.position.set(0, -0.4, -2); const tgt = new THREE.Object3D(); tgt.position.set(0, -14, -90); body.add(ref.spot, tgt); ref.spot.target = tgt;
   body.scale.setScalar(PL.sz);
   return ref;
 }
@@ -357,16 +385,16 @@ function updateParticles(dt) {
 
 // ---------- weather ----------
 const WEATHER = {
-  clear: { name: "CLEAR", fog: [900, 5200], fogC: 0xbfd9f2, top: 0x2a6fd6, sun: 2.4, hemi: 1.1, rain: 0, wind: 3, turb: 0, cloudC: 0xffffff, cloudO: 0.9 },
-  cloudy: { name: "CLOUDY", fog: [700, 4200], fogC: 0xb4bcc8, top: 0x6d7f99, sun: 1.0, hemi: 1.0, rain: 0, wind: 6, turb: 0.2, cloudC: 0xd2d6de, cloudO: 1 },
-  rain: { name: "RAIN", fog: [350, 2400], fogC: 0x8a95a3, top: 0x4a5666, sun: 0.45, hemi: 0.9, rain: 0.6, wind: 8, turb: 0.45, cloudC: 0x9ba3af, cloudO: 1 },
-  fog: { name: "FOG", fog: [30, 800], fogC: 0xc9cfd6, top: 0x9aa6b4, sun: 0.6, hemi: 1.0, rain: 0, wind: 2, turb: 0.1, cloudC: 0xdfe3e8, cloudO: 0.8 },
-  storm: { name: "STORM", fog: [200, 1700], fogC: 0x4a525e, top: 0x20262e, sun: 0.2, hemi: 0.55, rain: 1, wind: 13, turb: 1, cloudC: 0x626a76, cloudO: 1, lightning: true },
+  clear: { name: "CLEAR", fog: [900, 5200], fogC: 0xbfd9f2, top: 0x2a6fd6, sun: 2.4, hemi: 1.1, rain: 0, wind: 3, turb: 0, cloudC: 0xffffff, cloudO: 0.9, stars: 1 },
+  cloudy: { name: "CLOUDY", fog: [700, 4200], fogC: 0xb4bcc8, top: 0x6d7f99, sun: 1.0, hemi: 1.0, rain: 0, wind: 6, turb: 0.2, cloudC: 0xd2d6de, cloudO: 1, stars: 0.3 },
+  rain: { name: "RAIN", fog: [350, 2400], fogC: 0x8a95a3, top: 0x4a5666, sun: 0.45, hemi: 0.9, rain: 0.6, wind: 8, turb: 0.45, cloudC: 0x9ba3af, cloudO: 1, stars: 0 },
+  fog: { name: "FOG", fog: [30, 800], fogC: 0xc9cfd6, top: 0x9aa6b4, sun: 0.6, hemi: 1.0, rain: 0, wind: 2, turb: 0.1, cloudC: 0xdfe3e8, cloudO: 0.8, stars: 0.1 },
+  storm: { name: "STORM", fog: [200, 1700], fogC: 0x4a525e, top: 0x20262e, sun: 0.2, hemi: 0.55, rain: 1, wind: 13, turb: 1, cloudC: 0x626a76, cloudO: 1, stars: 0, lightning: true },
 };
 let wxId = "clear";
 try { const sv = localStorage.getItem("flightsim.weather"); if (sv && WEATHER[sv]) wxId = sv; } catch { /* ignore */ }
-const W = { fogN: 900, fogF: 5200, fogC: new THREE.Color(0xbfd9f2), top: new THREE.Color(0x2a6fd6), sun: 2.4, hemi: 1.1, rain: 0, wind: 3, turb: 0, cloudC: new THREE.Color(0xffffff), cloudO: 0.9 };
-const WIND = new THREE.Vector3(), GUST = new THREE.Vector3(), TN = [0, 0, 0], tgtC = new THREE.Color();
+const W = { fogN: 900, fogF: 5200, fogC: new THREE.Color(0xbfd9f2), top: new THREE.Color(0x2a6fd6), sun: 2.4, hemi: 1.1, rain: 0, wind: 3, turb: 0, cloudC: new THREE.Color(0xffffff), cloudO: 0.9, stars: 1 };
+const fogFinal = new THREE.Color(), topFinal = new THREE.Color(), WIND = new THREE.Vector3(), GUST = new THREE.Vector3(), TN = [0, 0, 0], tgtC = new THREE.Color();
 let wxTime = 0, wxInstant = true;
 function setWeather(id) {
   wxId = id; wxInstant = false;
@@ -400,11 +428,20 @@ function updateWeather(dt) {
   W.fogN = lerp(W.fogN, T.fog[0], k); W.fogF = lerp(W.fogF, T.fog[1], k);
   W.fogC.lerp(tgtC.set(T.fogC), k); W.top.lerp(tgtC.set(T.top), k); W.cloudC.lerp(tgtC.set(T.cloudC), k);
   W.sun = lerp(W.sun, T.sun, k); W.hemi = lerp(W.hemi, T.hemi, k); W.rain = lerp(W.rain, T.rain, k);
-  W.wind = lerp(W.wind, T.wind, k); W.turb = lerp(W.turb, T.turb, k); W.cloudO = lerp(W.cloudO, T.cloudO, k);
-  scene.fog.near = W.fogN; scene.fog.far = W.fogF; scene.fog.color.copy(W.fogC); HORIZON.copy(W.fogC); sky.material.uniforms.top.value.copy(W.top);
+  W.stars = lerp(W.stars, T.stars, k); W.wind = lerp(W.wind, T.wind, k); W.turb = lerp(W.turb, T.turb, k); W.cloudO = lerp(W.cloudO, T.cloudO, k);
+  updateTime(dt);
+  fogFinal.copy(W.fogC).multiply(D.fogTint); topFinal.copy(W.top).multiply(D.topTint);
+  scene.fog.near = W.fogN; scene.fog.far = W.fogF; scene.fog.color.copy(fogFinal); HORIZON.copy(fogFinal); sky.material.uniforms.top.value.copy(topFinal);
+  SUN.copy(D.sunDir); sunLight.position.copy(SUN); sunLight.color.copy(D.sunLightC);
+  sky.material.uniforms.sunC.value.copy(D.sunC); sky.material.uniforms.glow.value = D.glow * (1 - W.rain * 0.7) * (WEATHER[wxId].stars > 0.05 ? 1 : 0.35);
+  hemi.color.copy(D.hemiSky); hemi.groundColor.copy(D.hemiGnd);
+  starPts.position.copy(camera.position); starPts.material.opacity = D.stars * W.stars;
+  townMat.opacity = clamp(D.lights * 1.1, 0, 1); airportLights.visible = D.lights > 0.05; for (const l of airportLights.children) l.scale.setScalar(1 + D.lights * 1.6);
+  towerCab.material.emissive.set(0xffd88a).multiplyScalar(D.lights * 0.9);
+  if (ref) { ref.spot.intensity = D.lights * 14; ref.strobe.visible = Math.floor(wxTime * 1.6) % 2 === 0; }
   const wl = Math.max(0, flashV);
-  sunLight.intensity = W.sun + wl * 2; hemi.intensity = W.hemi + wl * 3; sky.material.uniforms.sunAmt.value = clamp(W.sun / 2.4, 0, 1); sky.material.uniforms.flash.value = wl * 0.8;
-  cloudMat.color.copy(W.cloudC); cloudMat.opacity = W.cloudO;
+  sunLight.intensity = (W.sun * D.sunI) + wl * 2; hemi.intensity = W.hemi * D.hemiI + wl * 3; sky.material.uniforms.sunAmt.value = clamp(W.sun / 2.4, 0, 1) * D.disc; sky.material.uniforms.flash.value = wl * 0.8;
+  cloudMat.color.copy(W.cloudC).multiply(D.fogTint); cloudMat.opacity = W.cloudO;
   // wind (mostly a headwind down the runway) + gusts
   WIND.set(0.4, 0, 0.9).normalize().multiplyScalar(W.wind);
   const t = wxTime;
@@ -419,7 +456,7 @@ function updateWeather(dt) {
   const amt = W.rain; rain.visible = amt > 0.02;
   if (rain.visible) {
     const n = Math.floor(RAIN_N * amt), cp = camera.position;
-    rGeo.setDrawRange(0, n * 2); rain.material.opacity = 0.18 + amt * 0.2;
+    rGeo.setDrawRange(0, n * 2); rain.material.opacity = (0.18 + amt * 0.2) * (0.35 + 0.65 * (1 - D.lights * 0.6));
     const fall = 17, wx = WIND.x * 0.6, wz = WIND.z * 0.6;
     for (let i = 0; i < n; i++) {
       const j = i * 3;
@@ -432,6 +469,32 @@ function updateWeather(dt) {
     rGeo.attributes.position.needsUpdate = true;
   }
   audio.setWeather(W.rain, W.wind);
+}
+
+// ---------- time of day ----------
+const TIMES = {
+  day: { name: "DAY", sunDir: [0.5, 0.55, -0.67], sunC: 0xffe6b3, sunLightC: 0xfff0d8, sunI: 1, hemiI: 1, hemiSky: 0xcfe4ff, hemiGnd: 0x6a7a5a, fogTint: 0xffffff, topTint: 0xffffff, disc: 1, glow: 0, stars: 0, lights: 0 },
+  sunset: { name: "SUNSET", sunDir: [0.15, 0.07, -0.98], sunC: 0xff8a3d, sunLightC: 0xff9a55, sunI: 0.75, hemiI: 0.8, hemiSky: 0xffa57a, hemiGnd: 0x4a3c48, fogTint: 0xff8c5a, topTint: 0x8a5fb0, disc: 1.3, glow: 0.75, stars: 0.12, lights: 0.55 },
+  night: { name: "NIGHT", sunDir: [-0.35, 0.5, -0.8], sunC: 0xdbe6ff, sunLightC: 0x8ea8ff, sunI: 0.17, hemiI: 0.3, hemiSky: 0x2a3c78, hemiGnd: 0x10151f, fogTint: 0x070c1c, topTint: 0x03060f, disc: 0.55, glow: 0, stars: 1, lights: 1 },
+};
+let timeId = "day";
+try { const sv = localStorage.getItem("flightsim.time"); if (sv && TIMES[sv]) timeId = sv; } catch { /* ignore */ }
+const D = { sunDir: new THREE.Vector3(0.5, 0.55, -0.67), sunC: new THREE.Color(), sunLightC: new THREE.Color(), sunI: 1, hemiI: 1, hemiSky: new THREE.Color(), hemiGnd: new THREE.Color(), fogTint: new THREE.Color(), topTint: new THREE.Color(), disc: 1, glow: 0, stars: 0, lights: 0 };
+let timeInstant = true;
+const tmpV = new THREE.Vector3();
+function setTime(id) {
+  timeId = id; timeInstant = false;
+  try { localStorage.setItem("flightsim.time", id); } catch { /* ignore */ }
+  if (typeof refreshTimeMenu === "function") refreshTimeMenu();
+}
+const cycleTime = () => { const ids = Object.keys(TIMES); setTime(ids[(ids.indexOf(timeId) + 1) % ids.length]); };
+function updateTime(dt) {
+  const T = TIMES[timeId], k = timeInstant ? 1 : 1 - Math.exp(-dt * 1.3);
+  timeInstant = false;
+  D.sunDir.lerp(tmpV.set(...T.sunDir).normalize(), k).normalize();
+  D.sunC.lerp(tgtC.set(T.sunC), k); D.sunLightC.lerp(tgtC.set(T.sunLightC), k); D.hemiSky.lerp(tgtC.set(T.hemiSky), k); D.hemiGnd.lerp(tgtC.set(T.hemiGnd), k);
+  D.fogTint.lerp(tgtC.set(T.fogTint), k); D.topTint.lerp(tgtC.set(T.topTint), k);
+  D.sunI = lerp(D.sunI, T.sunI, k); D.hemiI = lerp(D.hemiI, T.hemiI, k); D.disc = lerp(D.disc, T.disc, k); D.glow = lerp(D.glow, T.glow, k); D.stars = lerp(D.stars, T.stars, k); D.lights = lerp(D.lights, T.lights, k);
 }
 
 // ---------- flight model ----------
@@ -605,12 +668,16 @@ function refreshPlaneMenu() {
   box.innerHTML = Object.entries(PLANES).map(([id, p]) => `<div class="pcard${id === planeId ? " sel" : ""}" data-p="${id}"><b>${p.name}</b><small>${p.tag}</small>
     ${["SPEED", "AGILITY", "EASE"].map((l, i) => `<div class="stat"><span>${l}</span><i style="width:${p.stats[i] * 20}%"></i></div>`).join("")}</div>`).join("");
 }
+function refreshTimeMenu() {
+  const box = $("timeofday"); if (!box) return;
+  box.innerHTML = Object.entries(TIMES).map(([id, t]) => `<div class="wchip${id === timeId ? " sel" : ""}" data-t="${id}">${t.name}</div>`).join("");
+}
 function refreshWeatherMenu() {
   const box = $("weather"); if (!box) return;
   box.innerHTML = Object.entries(WEATHER).map(([id, w]) => `<div class="wchip${id === wxId ? " sel" : ""}" data-w="${id}">${w.name}</div>`).join("");
 }
 function refreshMenu() {
-  refreshPlaneMenu(); refreshWeatherMenu();
+  refreshPlaneMenu(); refreshWeatherMenu(); refreshTimeMenu();
   for (const b of document.querySelectorAll("#menu button[data-m]")) {
     const best = getBest(b.dataset.m), el = b.querySelector(".best");
     if (el) el.textContent = best ? "best " + fmtT(best) : "";
@@ -722,6 +789,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.code === "Enter") S.throttle = 1;
   else if (e.code === "KeyR") reset();
   else if (e.code === "KeyK") cycleWeather();
+  else if (e.code === "KeyL") cycleTime();
   else if (e.code === "KeyN") setMobile(!mobile);
   else if (e.code === "KeyH") $("help").classList.toggle("off");
   else if (e.code === "KeyM") audio.toggle();
@@ -729,7 +797,7 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => { keys.clear(); if (started) paused = true; });
-$("overlay").addEventListener("pointerdown", (e) => { const wc = e.target.closest(".wchip"); if (wc) { setWeather(wc.dataset.w); return; } const pc = e.target.closest(".pcard"); if (pc) { setPlane(pc.dataset.p); reset(); refreshPlaneMenu(); return; } const b = e.target.closest("button[data-m]"); if (b) startMission(b.dataset.m); });
+$("overlay").addEventListener("pointerdown", (e) => { const wc = e.target.closest(".wchip"); if (wc) { if (wc.dataset.t) setTime(wc.dataset.t); else setWeather(wc.dataset.w); return; } const pc = e.target.closest(".pcard"); if (pc) { setPlane(pc.dataset.p); reset(); refreshPlaneMenu(); return; } const b = e.target.closest("button[data-m]"); if (b) startMission(b.dataset.m); });
 $("bRetry").addEventListener("pointerdown", () => reset());
 $("bMenu").addEventListener("pointerdown", showMenu);
 const down = (...c) => c.some((k) => keys.has(k));
@@ -769,6 +837,7 @@ window.addEventListener("touchstart", () => { if (!mobile) setMobile(true); }, {
   tap("bPause", () => { paused = !paused; });
   tap("bCam", () => { view = view === "chase" ? "cockpit" : "chase"; });
   tap("bWx", () => cycleWeather());
+  tap("bTime", () => cycleTime());
   tap("bMode", () => { S.assist = !S.assist; S.pitchHold = attitude.pitch; });
   tap("bGear", () => { if (!S.crashed && !S.onGround && !S.assist) S.gear = !S.gear; });
   tap("bFlaps", () => { S.flaps = !S.flaps; });
@@ -871,7 +940,7 @@ function updateHud(dt) {
   $("spd").textContent = Math.round(spd * KT); $("alt").textContent = Math.round(S.pos.y * FT); $("agl").textContent = Math.max(0, Math.round((agl - 1.25 * PL.sz) * FT));
   $("vs").textContent = Math.round(S.vel.y * FT * 60); $("wnd").textContent = Math.round(W.wind * KT) + " kt"; $("hdg").textContent = String(Math.round(((attitude.heading * 57.2958) + 360) % 360)).padStart(3, "0");
   $("thr").textContent = Math.round(S.throttle * 100); $("thrbar").style.width = S.throttle * 100 + "%";
-  $("status").textContent = `${S.assist ? (mobile ? "EASY" : "EASY MODE") : "MANUAL"} · ${WEATHER[wxId].name} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
+  $("status").textContent = `${S.assist ? (mobile ? "EASY" : "EASY MODE") : "MANUAL"} · ${WEATHER[wxId].name} · ${TIMES[timeId].name} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
   let warn = "";
   if (!S.crashed) {
     if (S.onGround && S.time < 8 && S.throttle < 0.5) warn = mobile ? "TAP TAKE OFF" : "PRESS ENTER TO TAKE OFF";
@@ -938,4 +1007,4 @@ function frame() {
   renderer.render(scene, camera);
 }
 frame();
-window.__sim = { WEATHER, W, setWeather, get wxId() { return wxId; }, PLANES, setPlane, get PL() { return PL; }, M, startMission, showMenu, S, get paused() { return paused; }, get started() { return started; }, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };
+window.__sim = { TIMES, setTime, D, WEATHER, W, setWeather, get wxId() { return wxId; }, PLANES, setPlane, get PL() { return PL; }, M, startMission, showMenu, S, get paused() { return paused; }, get started() { return started; }, reset, physics, get attitude() { return attitude; }, heightAt, setView(v) { view = v; }, start() { $("overlay").click(); } };
