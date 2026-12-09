@@ -174,7 +174,7 @@ buildGoal(-1); buildGoal(1);
     gr.position.set(px, 0, pz); gr.rotation.y = ry; scene.add(gr);
   };
   stand(124, 0, 36, 0); stand(124, 0, -36, Math.PI);
-  stand(80, 62, 0, -Math.PI / 2); stand(80, -62, 0, Math.PI / 2);
+  stand(80, 60, 0, Math.PI / 2); stand(80, -60, 0, -Math.PI / 2);
   const poleMat = new THREE.MeshLambertMaterial({ color: 0x555b66 });
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xfffbe8 });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -610,7 +610,7 @@ function updateCamera(dt) {
     tp = new THREE.Vector3(Math.sin(camAng) * 85, 38, Math.cos(camAng) * 85); tl = new THREE.Vector3(0, 0, 0);
   } else if (S.mode === 'goal') {
     const gx = ball.pos.x > 0 ? 1 : -1;
-    tp = new THREE.Vector3(gx * 34, 10, 22); tl = new THREE.Vector3(gx * 48, 2, 0);
+    tp = new THREE.Vector3(gx * 30, 7, 15); tl = new THREE.Vector3(gx * 51, 1.8, 0);
   } else if (S.mode === 'over') {
     camAng += dt * 0.2; tp = new THREE.Vector3(Math.sin(camAng) * 70, 30, Math.cos(camAng) * 70); tl = new THREE.Vector3(0, 0, 0);
   } else {
