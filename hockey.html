@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ice Hockey</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b1320;color:#e8f1ff;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  canvas{background:#dff3ff;border-radius:40px;box-shadow:0 10px 40px #000a;max-width:96vw;max-height:80vh;cursor:crosshair}
+  p{margin:10px;font-size:14px;opacity:.8;text-align:center}
+</style>
+</head>
+<body>
+<canvas id="c" width="900" height="500"></canvas>
+<p>Move: WASD / arrows &nbsp;·&nbsp; Aim: mouse &nbsp;·&nbsp; Shoot: click or Space (hold to charge) &nbsp;·&nbsp; Enter: start / restart</p>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 900, H = 500, GOAL_H = 130, GY0 = (H - GOAL_H) / 2, GY1 = GY0 + GOAL_H;
+const PERIODS = 3, PERIOD_LEN = 45;
+
+const keys = {}; let mouse = { x: W / 2, y: H / 2 }, charging = false, charge = 0;
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') { charging = true; e.preventDefault(); }
+  if (e.code === 'Enter' && state !== 'play') start();
+});
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space') release(); });
+cv.addEventListener('mousemove', e => { const r = cv.getBoundingClientRect(); mouse.x = (e.clientX - r.left) * W / r.width; mouse.y = (e.clientY - r.top) * H / r.height; });
+cv.addEventListener('mousedown', () => { if (state !== 'play') start(); else charging = true; });
+addEventListener('mouseup', release);
+
+let state = 'menu', score, period, clock, puck, me, foe, myG, foeG, msg = '', msgT = 0, pause = 0, shake = 0;
+
+function mkSkater(x, y, team) { return { x, y, vx: 0, vy: 0, r: 16, team, ax: 1, cool: 0 }; }
+function mkGoalie(x, team) { return { x, y: H / 2, r: 14, team, vy: 0 }; }
+
+function start() {
+  score = [0, 0]; period = 1; clock = PERIOD_LEN; state = 'play'; faceoff();
+}
+function faceoff(dir = 0) {
+  puck = { x: W / 2, y: H / 2, vx: 0, vy: 0, r: 7, owner: null };
+  me = mkSkater(W / 2 - 80, H / 2, 0); me.ax = 1;
+  foe = mkSkater(W / 2 + 80, H / 2, 1); foe.ax = -1;
+  myG = mkGoalie(40, 0); foeG = mkGoalie(W - 40, 1);
+  pause = 1.2; charging = false; charge = 0;
+}
+function say(t, d = 1.6) { msg = t; msgT = d; }
+
+function release() {
+  if (!charging) return; charging = false;
+  if (state === 'play' && pause <= 0) shoot(me, mouse.x, mouse.y, 5 + charge * 9);
+  charge = 0;
+}
+function shoot(s, tx, ty, power) {
+  const d = Math.hypot(puck.x - s.x, puck.y - s.y);
+  if (d > s.r + puck.r + 14 || s.cool > 0) return;
+  const a = Math.atan2(ty - puck.y, tx - puck.x);
+  puck.vx = Math.cos(a) * power + s.vx * .3; puck.vy = Math.sin(a) * power + s.vy * .3;
+  s.cool = .25; shake = Math.min(6, power / 2);
+}
+
+function moveSkater(s, ix, iy, dt, max = 210) {
+  const acc = 900;
+  s.vx += ix * acc * dt; s.vy += iy * acc * dt;
+  const sp = Math.hypot(s.vx, s.vy); if (sp > max) { s.vx *= max / sp; s.vy *= max / sp; }
+  const fr = Math.pow(.2, dt); if (!ix && !iy) { s.vx *= fr; s.vy *= fr; }
+  s.x += s.vx * dt; s.y += s.vy * dt;
+  s.x = Math.max(s.r + 10, Math.min(W - s.r - 10, s.x)); s.y = Math.max(s.r + 10, Math.min(H - s.r - 10, s.y));
+  if (s.cool > 0) s.cool -= dt;
+}
+function puckHit(o, push) {
+  const dx = puck.x - o.x, dy = puck.y - o.y, d = Math.hypot(dx, dy), min = o.r + puck.r;
+  if (d < min && d > 0) {
+    const nx = dx / d, ny = dy / d; puck.x = o.x + nx * min; puck.y = o.y + ny * min;
+    const rel = (puck.vx - (o.vx || 0)) * nx + (puck.vy - (o.vy || 0)) * ny;
+    if (rel < 0) { puck.vx -= 1.6 * rel * nx; puck.vy -= 1.6 * rel * ny; }
+    puck.vx += (o.vx || 0) * .25; puck.vy += (o.vy || 0) * .25;
+  }
+}
+
+function updateAI(dt) {
+  const own = W - 40, tgt = 0; // foe defends right goal, attacks left
+  const near = Math.hypot(puck.x - foe.x, puck.y - foe.y);
+  let tx, ty;
+  const puckOnMySide = puck.x > W / 2 - 60;
+  if (near < 60 || puckOnMySide || puck.x < foe.x) {
+    // chase; if close and in front of goal, shoot
+    tx = puck.x + (puck.x > foe.x ? 14 : 22); ty = puck.y;
+    if (near < 40 && puck.x < foe.x) { tx = puck.x + 20; }
+    if (near < 32 && foe.x < W * .62) {
+      const aimY = GY0 + 25 + Math.random() * (GOAL_H - 50);
+      shoot(foe, 0, aimY, 7 + Math.random() * 4);
+    }
+  } else { tx = W * .7; ty = H / 2 + (puck.y - H / 2) * .5; }
+  const dx = tx - foe.x, dy = ty - foe.y, d = Math.hypot(dx, dy) || 1;
+  moveSkater(foe, dx / d, dy / d, dt, 175);
+}
+function updateGoalie(g, dt) {
+  const target = Math.max(GY0 + 14, Math.min(GY1 - 14, puck.y));
+  const sp = 150, dy = target - g.y; g.y += Math.max(-sp * dt, Math.min(sp * dt, dy));
+  // push out slightly toward puck when it's near
+  const near = Math.abs(puck.x - g.x) < 110;
+  g.x = g.team === 0 ? (near ? 52 : 40) : (near ? W - 52 : W - 40);
+}
+
+function goal(team) { // team that scored
+  score[team]++; shake = 10; pause = 2; puck.vx = puck.vy = 0;
+  say(team === 0 ? 'GOAL! 🚨' : 'They score…', 2);
+  state = 'goal'; setTimeout(() => { if (state === 'goal') { if (period > PERIODS) state = 'over'; else { state = 'play'; faceoff(); } } }, 1800);
+}
+
+function update(dt) {
+  if (shake > 0) shake = Math.max(0, shake - dt * 25);
+  if (msgT > 0) msgT -= dt;
+  if (state !== 'play') return;
+  if (pause > 0) { pause -= dt; return; }
+  clock -= dt;
+  if (clock <= 0) {
+    if (period >= PERIODS) { state = score[0] === score[1] ? 'ot' : 'over'; if (state === 'ot') { clock = 30; period++; state = 'play'; say('SUDDEN DEATH', 2); } return; }
+    period++; clock = PERIOD_LEN; say('Period ' + period, 1.5); faceoff();
+    return;
+  }
+  if (period > PERIODS && clock <= 0) state = 'over';
+
+  const ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const iy = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
+  const n = Math.hypot(ix, iy) || 1;
+  moveSkater(me, ix / n, iy / n, dt);
+  updateAI(dt); updateGoalie(myG, dt); updateGoalie(foeG, dt);
+  if (charging) charge = Math.min(1, charge + dt * 1.4);
+
+  puck.x += puck.vx * 1; puck.y += puck.vy * 1; // velocity is per-frame-ish units
+  const f = Math.pow(.992, dt * 60); puck.vx *= f; puck.vy *= f;
+  // collisions
+  [me, foe, myG, foeG].forEach(o => puckHit(o));
+  // skater vs skater / goalie bumps
+  const bump = (a, b) => { const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), m = a.r + b.r; if (d < m && d > 0) { const p = (m - d) / 2; a.x -= dx / d * p; a.y -= dy / d * p; b.x += dx / d * p; b.y += dy / d * p; } };
+  bump(me, foe); bump(me, foeG); bump(foe, myG); bump(me, myG); bump(foe, foeG);
+  // walls & goals
+  const inMouth = puck.y > GY0 && puck.y < GY1;
+  if (puck.y < puck.r + 6) { puck.y = puck.r + 6; puck.vy *= -.9; }
+  if (puck.y > H - puck.r - 6) { puck.y = H - puck.r - 6; puck.vy *= -.9; }
+  if (puck.x < puck.r + 6) { if (inMouth) { if (puck.x < -4) return goal(1); } else { puck.x = puck.r + 6; puck.vx *= -.9; } }
+  if (puck.x > W - puck.r - 6) { if (inMouth) { if (puck.x > W + 4) return goal(0); } else { puck.x = W - puck.r - 6; puck.vx *= -.9; } }
+  if (puck.x < -4 || puck.x > W + 4) { /* net back-wall safety */ }
+  // net back-wall: puck inside goal should not stay forever
+  if (inMouth && (puck.x < -4)) goal(1);
+  // speed cap
+  const sp = Math.hypot(puck.vx, puck.vy); if (sp > 16) { puck.vx *= 16 / sp; puck.vy *= 16 / sp; }
+}
+
+function rink() {
+  ctx.fillStyle = '#eaf7ff'; ctx.fillRect(0, 0, W, H);
+  // faint ice scratches
+  ctx.strokeStyle = '#d3ecfa'; ctx.lineWidth = 1;
+  for (let i = 0; i < 30; i++) { ctx.beginPath(); const x = (i * 97) % W, y = (i * 53) % H; ctx.moveTo(x, y); ctx.lineTo(x + 40, y + 6); ctx.stroke(); }
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#d33'; ctx.beginPath(); ctx.moveTo(W / 2, 6); ctx.lineTo(W / 2, H - 6); ctx.stroke();
+  ctx.beginPath(); ctx.arc(W / 2, H / 2, 50, 0, 7); ctx.stroke();
+  ctx.strokeStyle = '#38c'; ctx.beginPath(); ctx.moveTo(W / 3, 6); ctx.lineTo(W / 3, H - 6); ctx.moveTo(2 * W / 3, 6); ctx.lineTo(2 * W / 3, H - 6); ctx.stroke();
+  ctx.lineWidth = 3; ctx.strokeStyle = '#d33';
+  ctx.beginPath(); ctx.moveTo(30, 6); ctx.lineTo(30, H - 6); ctx.moveTo(W - 30, 6); ctx.lineTo(W - 30, H - 6); ctx.stroke();
+  // creases
+  ctx.fillStyle = '#8cc9f088'; ctx.strokeStyle = '#d33';
+  ctx.beginPath(); ctx.arc(30, H / 2, 55, -Math.PI / 2, Math.PI / 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(W - 30, H / 2, 55, Math.PI / 2, -Math.PI / 2); ctx.fill(); ctx.stroke();
+  // goals
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#555'; ctx.lineWidth = 3;
+  ctx.fillRect(-2, GY0, 14, GOAL_H); ctx.strokeRect(-2, GY0, 14, GOAL_H);
+  ctx.fillRect(W - 12, GY0, 14, GOAL_H); ctx.strokeRect(W - 12, GY0, 14, GOAL_H);
+  // boards
+  ctx.strokeStyle = '#4a6a85'; ctx.lineWidth = 10; ctx.strokeRect(0, 0, W, H);
+}
+function player(s, color, aim) {
+  ctx.save(); ctx.translate(s.x, s.y);
+  const a = aim !== undefined ? aim : Math.atan2(puck.y - s.y, puck.x - s.x);
+  ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * (s.r + 14), Math.sin(a) * (s.r + 14)); ctx.stroke();
+  ctx.fillStyle = color; ctx.strokeStyle = '#123'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, s.r, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff3'; ctx.beginPath(); ctx.arc(-4, -4, 6, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function goalie(g, color) {
+  ctx.fillStyle = color; ctx.strokeStyle = '#123'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.fillRect(g.x - 3, g.y - 11, 6, 22);
+}
+function hud() {
+  ctx.fillStyle = '#0b1320cc'; ctx.beginPath(); ctx.roundRect(W / 2 - 130, 12, 260, 46, 12); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 26px system-ui'; ctx.textAlign = 'center';
+  ctx.fillStyle = '#6cf'; ctx.fillText(score[0], W / 2 - 90, 46);
+  ctx.fillStyle = '#fff'; ctx.fillText(':', W / 2 - 62, 44);
+  ctx.fillStyle = '#f77'; ctx.fillText(score[1], W / 2 - 34, 46);
+  ctx.fillStyle = '#fff'; ctx.font = '14px system-ui';
+  const t = Math.max(0, Math.ceil(clock)); ctx.fillText((period > PERIODS ? 'OT' : 'P' + period) + '  ' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'), W / 2 + 45, 40);
+  if (charging) { ctx.fillStyle = '#0006'; ctx.fillRect(me.x - 20, me.y + 24, 40, 6); ctx.fillStyle = '#fb2'; ctx.fillRect(me.x - 20, me.y + 24, 40 * charge, 6); }
+}
+function overlay(title, sub) {
+  ctx.fillStyle = '#0b1320cc'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 54px system-ui'; ctx.fillText(title, W / 2, H / 2 - 10);
+  ctx.font = '20px system-ui'; ctx.fillText(sub, W / 2, H / 2 + 34);
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.033, (now - last) / 1000); last = now;
+  update(dt);
+  ctx.save(); ctx.clearRect(0, 0, W, H);
+  if (shake > 0) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  rink();
+  if (state !== 'menu') {
+    goalie(myG, '#2a7bd6'); goalie(foeG, '#d63a3a');
+    player(foe, '#e24', undefined);
+    player(me, '#27c', Math.atan2(mouse.y - me.y, mouse.x - me.x));
+    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(puck.x, puck.y, puck.r, 0, 7); ctx.fill();
+    hud();
+    if (msgT > 0) { ctx.fillStyle = '#fb2'; ctx.textAlign = 'center'; ctx.font = 'bold 48px system-ui'; ctx.fillText(msg, W / 2, H / 2 - 80); }
+    if (state === 'play' && pause > 0 && msgT <= 0) { ctx.fillStyle = '#123a'; ctx.textAlign = 'center'; ctx.font = 'bold 40px system-ui'; ctx.fillText('Face-off!', W / 2, H / 2 - 80); }
+    if (state === 'over') overlay(score[0] > score[1] ? 'YOU WIN! 🏆' : 'YOU LOSE', `Final ${score[0]} – ${score[1]}  ·  Press Enter to play again`);
+  } else overlay('ICE HOCKEY', 'Click or press Enter to drop the puck');
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
