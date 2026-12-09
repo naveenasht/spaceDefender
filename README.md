@@ -81,3 +81,5 @@ The root page (`index.html`) is an arcade menu linking to every game: Space Atta
 `public/games/car-racing.html` is a realistic 3D Three.js racer. Its source is in `car3d/` — rebuild the single file with `node scripts/build-car3d.mjs`.
 
 `public/games/stunt-bike-race.html` is the Stunt Bike Race 3D game (Three.js). Source is in `stunt/` — rebuild with `node scripts/build-stunt.mjs`.
+
+`public/games/striker-3d.html` is Striker 3D, a five-a-side football game. Source is in `striker/` — rebuild with `node scripts/build-striker.mjs`.
