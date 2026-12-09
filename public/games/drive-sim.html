@@ -4309,6 +4309,8 @@ BRAKE`,`Space`,`r`,0,1]]}function yf(e){if(gf){document.body.classList.add(`touc
 #bigWrap{position:fixed;inset:0;z-index:40;background:#000a;display:none;align-items:center;justify-content:center;flex-direction:column;color:#fff;font-family:'Courier New',monospace}
 #bigWrap.on{display:flex}
 #bigMap{width:min(86vh,92vw);height:min(86vh,92vw);border:3px solid #fff;border-radius:10px;cursor:crosshair;background:#2c5a2c}
+#pinArrow{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:28;display:none;text-align:center;color:#fff;font:bold 14px 'Courier New',monospace;text-shadow:0 2px 4px #000;pointer-events:none}
+#pinArrow svg{width:56px;height:56px;filter:drop-shadow(0 2px 3px #000a)}
 #bigInfo{margin-top:8px;font-size:13px;color:#ffd23f;text-align:center}
 #phoneMsg{margin-top:8px;min-height:15px;text-align:center;font-size:11px;color:#ffd23f}
 </style>
@@ -4390,6 +4392,7 @@ ph.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
 })();
 </script>
 <canvas id="miniMap" width="300" height="300" title="Map (G)"></canvas>
+<div id="pinArrow"><svg id="pinSvg" viewBox="0 0 40 40"><path d="M20 3 L35 34 L20 26 L5 34 Z" fill="#ff3b3b" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg><div id="pinDist"></div></div>
 <div id="bigWrap"><canvas id="bigMap" width="800" height="800"></canvas><div id="bigInfo"></div></div>
 <script>
 (()=>{const $=i=>document.getElementById(i),mini=$('miniMap'),big=$('bigMap'),wrap=$('bigWrap'),info=$('bigInfo');let pin=null;
@@ -4412,6 +4415,12 @@ function frame(){const S=window.__sim;if(!S||!S.world)return;const p=pos(S);
  if(wrap.classList.contains('on')){draw(big.getContext('2d'),800,0,0,440,true);
   info.textContent=(pin?'Waypoint '+Math.round(Math.hypot(pin.x-p.x,pin.z-p.z))+' m away · ':'')+'Click the map to drop a waypoint · G or Esc to close'}}
 setInterval(frame,100);
+const pa=$('pinArrow'),psv=$('pinSvg'),pd=$('pinDist');
+setInterval(()=>{const S=window.__sim;if(!S||!S.world||!pin){pa.style.display='none';return}
+ const p=pos(S),dx=pin.x-p.x,dz=pin.z-p.z,d=Math.hypot(dx,dz);
+ if(d<12){pin=null;pa.style.display='none';return}
+ const fx=-Math.sin(p.h),fz=-Math.cos(p.h),rx=Math.cos(p.h),rz=-Math.sin(p.h),a=Math.atan2(dx*rx+dz*rz,dx*fx+dz*fz);
+ pa.style.display='block';psv.style.transform='rotate('+a+'rad)';pd.textContent=Math.round(d)+' m'},50);
 const toggle=()=>{wrap.classList.toggle('on');frame()};
 mini.onclick=toggle;
 wrap.addEventListener('click',e=>{if(e.target===wrap)toggle()});
