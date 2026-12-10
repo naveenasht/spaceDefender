@@ -67,7 +67,7 @@
   #weather, #timeofday { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
   .wchip { padding: 6px 14px; border: 2px solid #2f4b6b; background: #0b1626cc; border-radius: 16px; font-size: 12px; letter-spacing: 2px; cursor: pointer; } .wchip.sel { border-color: #7cf7ff; color: #7cf7ff; box-shadow: 0 0 10px #7cf7ff77; }
   body.mobile .wchip { padding: 3px 9px; font-size: 10px; } body.mobile #weather, body.mobile #timeofday { margin-top: 4px; gap: 5px; }
-  #bWx { right: 210px; top: 10px; } #bTime { right: 276px; top: 10px; }
+  #bWx { right: 210px; top: 10px; } #bTime { right: 276px; top: 10px; } #bLights { right: 342px; top: 10px; }
   #menu { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 14px; max-width: 760px; }
   #menu button { margin: 0; width: 220px; padding: 12px 10px; font-size: 16px; border-color: #7cf7ff; color: #7cf7ff; background: #0f3a45; }
   #menu button small { display: block; font-size: 11px; color: #c9d6e3; letter-spacing: 0; margin-top: 4px; }
@@ -100,7 +100,7 @@
     <kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> nose down / up (release = hold)<br>
     <kbd>Shift</kbd>/<kbd>Ctrl</kbd> throttle up / down<br>
     Gear, brakes &amp; stall protection are automatic.<br>
-    <kbd>C</kbd> camera &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>K</kbd> weather &nbsp; <kbd>L</kbd> time<br>
+    <kbd>C</kbd> camera &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>K</kbd> weather &nbsp; <kbd>L</kbd> time &nbsp; <kbd>O</kbd> lights<br>
     <kbd>T</kbd> manual mode (gear <kbd>G</kbd>, flaps <kbd>F</kbd>, rudder <kbd>Q</kbd>/<kbd>E</kbd>)<br>
     <kbd>M</kbd> mute &nbsp; <kbd>H</kbd> hide help
   </div>
@@ -132,7 +132,7 @@
   <div id="stickzone"></div><div id="stickbase"></div><div id="stickknob"></div><div id="stickhint">DRAG TO STEER<br>up = climb</div>
   <div id="thrwrap"><div id="thrtrack"><i id="thrfill"></i><div id="thrlabel">THR</div></div></div>
   <button id="bTake">TAKE OFF</button>
-  <button id="bPause">❚❚</button><button id="bCam">CAM</button><button id="bMode">EASY</button><button id="bWx">WX</button><button id="bTime">TIME</button>
+  <button id="bPause">❚❚</button><button id="bCam">CAM</button><button id="bMode">EASY</button><button id="bWx">WX</button><button id="bTime">TIME</button><button id="bLights">LIGHTS AUTO</button>
   <button id="bGear">GEAR</button><button id="bFlaps">FLAPS</button><button id="bRestart">RESTART</button>
 </div>
 <script type="module" src="./flight.js"></script>

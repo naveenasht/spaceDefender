@@ -329,6 +329,12 @@ function buildModel(id) {
   const nav = (c, x, y, z, r = 0.14) => add(body, new THREE.SphereGeometry(r, 8, 6), new THREE.MeshBasicMaterial({ color: c, fog: false }), x, y, z);
   nav(0xff2a2a, -PL.half, 0.3, -0.3); nav(0x2aff55, PL.half, 0.3, -0.3); ref.strobe = nav(0xffffff, 0, PL.tail[1] + 0.3, PL.tail[2] + 0.4, 0.2);
   ref.spot = new THREE.SpotLight(0xfff4d6, 0, 900, 0.32, 0.5, 1); ref.spot.position.set(0, -0.4, -2); const tgt = new THREE.Object3D(); tgt.position.set(0, -14, -90); body.add(ref.spot, tgt); ref.spot.target = tgt;
+  const glow = (c, x, y, z, sz) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); sp.position.set(x, y, z); sp.scale.setScalar(sz); body.add(sp); return sp; };
+  ref.navG = [glow(0xff2a2a, -PL.half, 0.3, -0.3, 2.2), glow(0x2aff55, PL.half, 0.3, -0.3, 2.2)];
+  ref.strobeG = glow(0xffffff, 0, PL.tail[1] + 0.3, PL.tail[2] + 0.4, 4);
+  ref.beaconG = glow(0xff3030, 0, 1.0, 1.4, 1.4); ref.beaconG.visible = false;
+  ref.beam = new THREE.Mesh(new THREE.ConeGeometry(11, 80, 24, 1, true).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: 0xfff1c8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  ref.beam.rotation.x = 1.42; ref.beam.position.set(0, -0.4, -2); body.add(ref.beam);
   body.scale.setScalar(PL.sz);
   return ref;
 }
@@ -422,6 +428,21 @@ function strike() {
   boltGeo.attributes.position.needsUpdate = true; bolt.visible = true; boltT = 0.15; flashV = 1;
   const delay = Math.min(d / 343, 6); setTimeout(() => audio.thunder(), delay * 1000);
 }
+
+let _glowTex; function glowTex() { if (_glowTex) return _glowTex; const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.25, "rgba(255,255,255,0.45)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return (_glowTex = new THREE.CanvasTexture(c)); }
+let lightsMode = "auto";
+function lightsOn() { return lightsMode === "on" || (lightsMode === "auto" && (D.lights > 0.15 || W.fogF < 3000)); }
+function cycleLights() { lightsMode = lightsMode === "auto" ? "on" : lightsMode === "on" ? "off" : "auto"; }
+function updatePlaneLights() {
+  if (!ref) return;
+  const on = lightsOn(), dark = clamp(Math.max(D.lights, 0.35 * (1 - W.fogF / 6000)), 0, 1), t = wxTime;
+  ref.spot.intensity = on ? 6 + dark * 12 : 0;
+  ref.beam.material.opacity = on ? 0.05 + dark * 0.11 : 0;
+  const nb = 0.5 + 0.5 * dark; ref.navG.forEach(g => { g.visible = true; g.material.opacity = on ? 1 : 0.35; g.scale.setScalar((on ? 1.1 : 0.6) * (1 + dark * 0.4)); });
+  const ph = (t * 1.1) % 1, flash = ph < 0.07 || (ph > 0.17 && ph < 0.24);
+  ref.strobe.visible = on ? flash : false; ref.strobeG.visible = on && flash; ref.strobeG.scale.setScalar(2.2 + dark * 1.5);
+  const bc = on && Math.floor(t * 1.8) % 2 === 0; ref.beaconG.visible = bc;
+}
 function updateWeather(dt) {
   const T = WEATHER[wxId], k = wxInstant ? 1 : 1 - Math.exp(-dt * 1.2);
   wxInstant = false; wxTime += dt;
@@ -438,7 +459,7 @@ function updateWeather(dt) {
   starPts.position.copy(camera.position); starPts.material.opacity = D.stars * W.stars;
   townMat.opacity = clamp(D.lights * 1.1, 0, 1); airportLights.visible = D.lights > 0.05; for (const l of airportLights.children) l.scale.setScalar(1 + D.lights * 1.6);
   towerCab.material.emissive.set(0xffd88a).multiplyScalar(D.lights * 0.9);
-  if (ref) { ref.spot.intensity = D.lights * 14; ref.strobe.visible = Math.floor(wxTime * 1.6) % 2 === 0; }
+  updatePlaneLights();
   const wl = Math.max(0, flashV);
   sunLight.intensity = (W.sun * D.sunI) + wl * 2; hemi.intensity = W.hemi * D.hemiI + wl * 3; sky.material.uniforms.sunAmt.value = clamp(W.sun / 2.4, 0, 1) * D.disc; sky.material.uniforms.flash.value = wl * 0.8;
   cloudMat.color.copy(W.cloudC).multiply(D.fogTint); cloudMat.opacity = W.cloudO;
@@ -790,6 +811,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.code === "KeyR") reset();
   else if (e.code === "KeyK") cycleWeather();
   else if (e.code === "KeyL") cycleTime();
+  else if (e.code === "KeyO") cycleLights();
   else if (e.code === "KeyN") setMobile(!mobile);
   else if (e.code === "KeyH") $("help").classList.toggle("off");
   else if (e.code === "KeyM") audio.toggle();
@@ -838,6 +860,7 @@ window.addEventListener("touchstart", () => { if (!mobile) setMobile(true); }, {
   tap("bCam", () => { view = view === "chase" ? "cockpit" : "chase"; });
   tap("bWx", () => cycleWeather());
   tap("bTime", () => cycleTime());
+  tap("bLights", () => { cycleLights(); $("bLights").textContent = "LIGHTS " + lightsMode.toUpperCase(); });
   tap("bMode", () => { S.assist = !S.assist; S.pitchHold = attitude.pitch; });
   tap("bGear", () => { if (!S.crashed && !S.onGround && !S.assist) S.gear = !S.gear; });
   tap("bFlaps", () => { S.flaps = !S.flaps; });
@@ -940,7 +963,7 @@ function updateHud(dt) {
   $("spd").textContent = Math.round(spd * KT); $("alt").textContent = Math.round(S.pos.y * FT); $("agl").textContent = Math.max(0, Math.round((agl - 1.25 * PL.sz) * FT));
   $("vs").textContent = Math.round(S.vel.y * FT * 60); $("wnd").textContent = Math.round(W.wind * KT) + " kt"; $("hdg").textContent = String(Math.round(((attitude.heading * 57.2958) + 360) % 360)).padStart(3, "0");
   $("thr").textContent = Math.round(S.throttle * 100); $("thrbar").style.width = S.throttle * 100 + "%";
-  $("status").textContent = `${S.assist ? (mobile ? "EASY" : "EASY MODE") : "MANUAL"} · ${WEATHER[wxId].name} · ${TIMES[timeId].name} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
+  $("status").textContent = `${S.assist ? (mobile ? "EASY" : "EASY MODE") : "MANUAL"} · ${WEATHER[wxId].name} · ${TIMES[timeId].name} · LIGHTS ${lightsOn() ? "ON" : "OFF"}${lightsMode === "auto" ? " (AUTO)" : ""} · GEAR ${S.gear ? "DOWN" : "UP"} · FLAPS ${S.flaps ? "ON" : "OFF"}${S.brake ? " · BRAKES" : ""}${paused ? " · PAUSED" : ""}`;
   let warn = "";
   if (!S.crashed) {
     if (S.onGround && S.time < 8 && S.throttle < 0.5) warn = mobile ? "TAP TAKE OFF" : "PRESS ENTER TO TAKE OFF";
