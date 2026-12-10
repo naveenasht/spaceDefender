@@ -83,3 +83,5 @@ The root page (`index.html`) is an arcade menu linking to every game: Space Atta
 `public/games/stunt-bike-race.html` is the Stunt Bike Race 3D game (Three.js). Source is in `stunt/` — rebuild with `node scripts/build-stunt.mjs`.
 
 `public/games/striker-3d.html` is Striker 3D, a five-a-side football game. Source is in `striker/` — rebuild with `node scripts/build-striker.mjs`.
+
+`public/games/ice-hockey.html` is Ice Hockey, a single-file 2D canvas game (no build step).
