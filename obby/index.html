@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Rainbow Obby</title>
+<meta name="claude:search" content="A colourful 3D obstacle course game (an obby, like Roblox obstacle courses). Run and jump through seven rainbow-coloured stages with moving platforms, lava, spinning bars, crumbling tiles and bounce pads, collecting gems and checkpoints. Bright, cartoony low-poly look with a blocky character; keyboard, mouse or touch controls.">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#8fd3ff;font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+  canvas{display:block;position:fixed;inset:0;touch-action:none}
+  .pill{background:rgba(255,255,255,.88);border-radius:999px;padding:6px 16px;font-weight:900;color:#2b2d62;box-shadow:0 4px 0 rgba(0,0,0,.15);font-size:18px;white-space:nowrap}
+  #hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none;flex-wrap:wrap}
+  #hud .grp{display:flex;gap:8px;flex-wrap:wrap}
+  #stage{background:linear-gradient(90deg,#ff4d6d,#ff9f1c,#ffd60a,#7bd957,#4cc9f0,#9d4edd);color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+  #hint{position:fixed;bottom:10px;left:0;right:0;text-align:center;color:#fff;font-weight:800;text-shadow:0 2px 4px rgba(0,0,0,.4);font-size:14px;pointer-events:none}
+  #toast{position:fixed;top:22%;left:50%;transform:translate(-50%,-20px) scale(.8);opacity:0;font-size:38px;font-weight:900;color:#fff;text-align:center;text-shadow:0 4px 0 #f72585,0 7px 14px rgba(0,0,0,.3);pointer-events:none}
+  #toast small{display:block;font-size:18px;text-shadow:0 2px 0 #4361ee}
+  #toast.show{animation:pop 2.2s ease forwards}
+  @keyframes pop{0%{opacity:0;transform:translate(-50%,-20px) scale(.6)}12%{opacity:1;transform:translate(-50%,0) scale(1.08)}20%{transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-10px) scale(1)}}
+  #flash{position:fixed;inset:0;background:#ff1744;opacity:0;pointer-events:none}
+  #flash.go{animation:fl .45s ease-out}
+  @keyframes fl{0%{opacity:.55}100%{opacity:0}}
+  .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(40,30,110,.45);backdrop-filter:blur(3px);z-index:5}
+  .overlay.hidden{display:none}
+  .card{background:#fff;border-radius:28px;padding:26px 34px;text-align:center;max-width:min(92vw,520px);box-shadow:0 10px 0 rgba(0,0,0,.18);color:#2b2d62}
+  .card h1{margin:0 0 4px;font-size:clamp(34px,8vw,58px);line-height:1;letter-spacing:1px}
+  .card h1 span:nth-child(1){color:#ff4d6d}.card h1 span:nth-child(2){color:#ff9f1c}.card h1 span:nth-child(3){color:#e6b800}.card h1 span:nth-child(4){color:#4cc23a}.card h1 span:nth-child(5){color:#2ec4b6}.card h1 span:nth-child(6){color:#4361ee}.card h1 span:nth-child(7){color:#9d4edd}
+  .card p{margin:8px 0;font-weight:700}
+  .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;text-align:left;margin:14px auto;width:max-content;font-weight:700;font-size:15px}
+  kbd{background:#eef;border-radius:6px;padding:2px 8px;border-bottom:3px solid #b7b9ee;font-family:inherit;font-weight:900}
+  .btn{display:inline-block;margin-top:10px;background:#7bd957;color:#fff;font-weight:900;font-size:24px;border:0;border-radius:16px;padding:10px 28px;box-shadow:0 6px 0 #4aa22e;cursor:pointer;text-shadow:0 2px 0 rgba(0,0,0,.2);font-family:inherit}
+  .btn:active{transform:translateY(4px);box-shadow:0 2px 0 #4aa22e}
+  .stats{display:flex;gap:10px;justify-content:center;margin:14px 0 6px;flex-wrap:wrap}
+  .stats div{background:#f1f2ff;border-radius:16px;padding:8px 14px;font-weight:900;font-size:22px}
+  .stats small{display:block;font-size:12px;color:#7a7cb0}
+  #stick,#jumpBtn{display:none;position:fixed;bottom:26px;z-index:3;touch-action:none}
+  .touch #stick,.touch #jumpBtn{display:block}
+  .touch #hint{display:none}
+  .touch #tg-back{bottom:140px !important}
+  #stick{left:26px;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.35);border:3px solid rgba(255,255,255,.7)}
+  #knob{position:absolute;left:35px;top:35px;width:60px;height:60px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 4px 0 rgba(0,0,0,.2);pointer-events:none}
+  #jumpBtn{right:26px;width:100px;height:100px;border-radius:50%;background:#ff4d6d;border:0;color:#fff;font-weight:900;font-size:20px;box-shadow:0 7px 0 #b3203d;font-family:inherit}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="grp"><div class="pill" id="stage">STAGE 1/7</div></div>
+  <div class="grp">
+    <div class="pill">⏱ <span id="time">0:00.0</span></div>
+    <div class="pill">💎 <span id="gems">0/0</span></div>
+    <div class="pill">💀 <span id="deaths">0</span></div>
+  </div>
+</div>
+<div id="hint">WASD move · Space jump · drag mouse / arrows to look · R respawn</div>
+<div id="toast"></div>
+<div id="flash"></div>
+<div id="stick"><div id="knob"></div></div>
+<button id="jumpBtn">JUMP</button>
+
+<div id="intro" class="overlay">
+  <div class="card">
+    <h1><span>R</span><span>A</span><span>I</span><span>N</span><span>B</span><span>O</span><span>W</span></h1>
+    <h1 style="font-size:clamp(26px,6vw,40px);color:#2b2d62">O B B Y</h1>
+    <p>Race through 7 colourful stages. Don't fall, don't touch the lava, collect the gems!</p>
+    <div class="keys">
+      <kbd>W A S D</kbd><span>run</span>
+      <kbd>Space</kbd><span>jump (hold for higher)</span>
+      <kbd>Mouse drag</kbd><span>look around (or arrows / Q E)</span>
+      <kbd>R</kbd><span>go back to checkpoint</span>
+    </div>
+    <p style="font-size:14px;color:#7a7cb0">Touch: left stick to run, drag the screen to look.</p>
+    <button class="btn" onclick="this.closest('.overlay').classList.add('hidden')">PLAY!</button>
+  </div>
+</div>
+
+<div id="win" class="overlay hidden">
+  <div class="card">
+    <h1 style="font-size:clamp(30px,7vw,48px)">🏆 YOU DID IT! 🏆</h1>
+    <div class="stats">
+      <div><small>TIME</small><span id="res-time"></span></div>
+      <div><small>GEMS</small><span id="res-gems"></span></div>
+      <div><small>FALLS</small><span id="res-deaths"></span></div>
+    </div>
+    <button class="btn" id="again">PLAY AGAIN</button>
+  </div>
+</div>
+<script type="module" src="./obby.js"></script>
+</body>
+</html>

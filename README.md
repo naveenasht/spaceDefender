@@ -85,3 +85,5 @@ The root page (`index.html`) is an arcade menu linking to every game: Space Atta
 `public/games/striker-3d.html` is Striker 3D, a five-a-side football game. Source is in `striker/` — rebuild with `node scripts/build-striker.mjs`.
 
 `public/games/ice-hockey.html` is Ice Hockey, a single-file 2D canvas game (no build step).
+
+`public/games/rainbow-obby.html` is Rainbow Obby, a 3D obstacle course. Source is in `obby/` — rebuild with `node scripts/build-obby.mjs`.
