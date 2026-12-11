@@ -334,10 +334,10 @@ function stepPlayer(dt) {
   // steering
   const target = keys.left - keys.right, v = Math.abs(P.vx);
   if (state !== 'race' && state !== 'finish') { /* centred */ }
-  const rate = target === 0 ? 7 : lerp(5, 2.6, clamp(v / 50, 0, 1));
+  const rate = target === 0 ? 9 : lerp(6.5, 4.2, clamp(v / 50, 0, 1));
   const tv = (state === 'race' || state === 'finish') && !finished ? target : 0;
   P.steer += clamp(tv - P.steer, -rate * dt, rate * dt);
-  const maxD = 0.52 / (1 + Math.pow(v / 24, 1.5));
+  const maxD = 0.55 / (1 + Math.pow(v / 32, 1.5));
   const delta = P.steer * maxD;
 
   const N = nearest(P.x, P.z, P.hint); P.hint = N.i; P.lat = N.d;
