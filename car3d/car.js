@@ -269,7 +269,7 @@ const AB = 9.0;
 const VA = new Float32Array(M);
 {
   const vc = new Float32Array(M);
-  for (let i = 0; i < M; i++) vc[i] = clamp(Math.sqrt(10.5 / Math.max(1e-4, Math.abs(K[i]))), 18, 66);
+  for (let i = 0; i < M; i++) vc[i] = clamp(Math.sqrt(9 / Math.max(1e-4, Math.abs(K[i]))), 18, 66);
   for (let i = 0; i < M; i++) VA[i] = vc[i];
   for (let pass = 0; pass < 2 * M; pass++) { const i = (M - 1 - (pass % M)), j = (i + 1) % M; const ds = Math.max(0.1, S[j == 0 ? M : j] - S[i]); VA[i] = Math.min(VA[i], Math.sqrt(VA[j] * VA[j] + 2 * AB * ds)); }
 }
@@ -302,7 +302,7 @@ function initRace() {
       player = { x: tmp.x, z: tmp.z, y: tmp.y, psi: tmp.psi, vx: 0, vy: 0, r: 0, steer: 0, gear: 0, rpm: 1000, reverse: false, slip: 0, hint: tmp.i, total: slotPos(slot), prevS: ((slotPos(slot) % LEN) + LEN) % LEN, lat: 0, ax: 0, ay: 0, pitch: 0, roll: 0, sq: 0, grav: 0, thr: 0, brk: 0 };
     } else {
       const col = RIVAL_COLORS[rivals.length % RIVAL_COLORS.length], m = buildCar(col); scene.add(m);
-      rivals.push({ model: m, total: slotPos(slot), o, o2: o, v: 0, skill: rnd(0.8, 0.93), color: col, hint: 0, spin: 0 });
+      rivals.push({ model: m, total: slotPos(slot), o, o2: o, v: 0, skill: rnd(0.66, 0.78), color: col, hint: 0, spin: 0 });
     }
   });
   raceT = 0; countT = 3.2; lapStart = 0; finishRank = 0; finished = false; lastLap = 0;
@@ -448,7 +448,7 @@ function stepRivals(dt) {
   for (const r of rivals) {
     const tp = trackPoint(r.total, r.o, tmp);
     const gap = player.total - r.total;
-    const sk = r.skill * (1 + clamp(gap / 700, -0.08, 0.08));
+    const sk = r.skill * (1 + clamp(gap / 700, -0.12, 0.02));
     // lookahead target: use the min allowed speed over the next stretch
     let tv = go ? tp.v * sk : 0;
     // avoidance: find slower car ahead in the same lane
