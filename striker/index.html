@@ -52,17 +52,20 @@
     <button data-d="1">Rookie</button><button data-d="2" class="sel">Pro</button><button data-d="3">Legend</button>
   </div>
   <div class="row" id="modes"><button data-m="1" class="sel">1 Player vs CPU</button><button data-m="2">2 Players (same keyboard)</button></div>
+  <div id="padnote" style="font-size:13px;opacity:.85;margin-top:8px">🎮 Plug in a controller (EA FC layout) — it is detected automatically</div>
   <button class="go" id="start">KICK OFF</button>
-  <div class="keys" id="keys1">
+  <div class="keys" id="keys1" style="font-size:13px">
     <kbd>WASD</kbd> / <kbd>Arrows</kbd> — run (nearest player is auto-selected)<br>
     <kbd>Shift</kbd> — sprint &nbsp; <kbd>F</kbd> — pass<br>
     Hold <kbd>Space</kbd>, release — shoot (longer hold = harder)<br>
+    <kbd>E</kbd> — through ball &nbsp; <kbd>Q</kbd> — lofted pass<br>
     <kbd>Space</kbd> without the ball — slide tackle &nbsp; <kbd>P</kbd> — pause
   </div>
-  <div class="keys" id="keys2" style="display:none">
+  <div style="font-size:13px;opacity:.85;margin-top:10px;line-height:1.6"><b>Controller (EA FC layout)</b> — stick/D-pad run · <kbd>RT</kbd> sprint · <kbd>LT</kbd> jockey<br>With ball: <kbd>A</kbd> pass · <kbd>X</kbd> through ball · <kbd>Y</kbd> lofted pass · <kbd>B</kbd> shoot (hold)<br>Defending: <kbd>A</kbd>/<kbd>LB</kbd> switch player · <kbd>X</kbd> tackle · <kbd>B</kbd> slide tackle · <kbd>Start</kbd> pause</div>
+  <div class="keys" id="keys2" style="display:none;font-size:13px">
     <b style="color:#4d8dff">BLUE</b> (attacks →): <kbd>WASD</kbd> run · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> shoot / tackle · <kbd>F</kbd> pass<br>
     <b style="color:#ff5252">RED</b> (attacks ←): <kbd>Arrows</kbd> run · <kbd>R-Shift</kbd> sprint · <kbd>Enter</kbd> shoot / tackle · <kbd>/</kbd> pass<br>
-    Hold shoot, release = harder shot · <kbd>P</kbd> pause
+    Through ball <kbd>E</kbd> / <kbd>,</kbd> · Lob <kbd>Q</kbd> / <kbd>.</kbd> · Hold shoot = harder shot · <kbd>P</kbd> pause
   </div>
 </div></div>
 <div class="overlay" id="end" style="display:none"><div class="card">
