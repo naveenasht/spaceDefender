@@ -253,12 +253,22 @@ ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; marker.add(ring);
 const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.7, 4), new THREE.MeshBasicMaterial({ color: 0xffd84a }));
 arrow.rotation.x = Math.PI; arrow.position.y = 3.3; marker.add(arrow);
 scene.add(marker);
+const marker2 = marker.clone(true);
+marker2.traverse(o => { if (o.isMesh) o.material = o.material.clone(), o.material.color.set(0xff5252); });
+scene.add(marker2);
+const arrow2 = marker2.children[1], ring2 = marker2.children[0];
 
 // ---------- game state ----------
-const S = { mode: 'menu', timer: MATCH_TIME, score: [0, 0], countdown: 0, goalT: 0, paused: false, scorer: 0, msgT: 0, endT: 0 };
-let ctrl = null, camAng = 0;
+const S = { two: false, mode: 'menu', timer: MATCH_TIME, score: [0, 0], countdown: 0, goalT: 0, paused: false, scorer: 0, msgT: 0, endT: 0 };
+let ctrl = null, ctrl2 = null, camAng = 0;
+const isCtrl = p => p === ctrl || p === ctrl2;
 const keys = new Set();
-let charging = false, charge = 0;
+const CH = [{ on: false, v: 0 }, { on: false, v: 0 }];
+const SCH = [
+  { L: ['KeyA'], R: ['KeyD'], U: ['KeyW'], D: ['KeyS'], sp: ['ShiftLeft'], act: 'Space', pass: 'KeyF' },
+  { L: ['ArrowLeft'], R: ['ArrowRight'], U: ['ArrowUp'], D: ['ArrowDown'], sp: ['ShiftRight'], act: 'Enter', pass: 'Slash' }];
+const SCH1P = { L: ['KeyA', 'ArrowLeft'], R: ['KeyD', 'ArrowRight'], U: ['KeyW', 'ArrowUp'], D: ['KeyS', 'ArrowDown'], sp: ['ShiftLeft', 'ShiftRight'], act: 'Space', pass: 'KeyF' };
+const scheme = team => team === 1 ? SCH[1] : (S.two ? SCH[0] : SCH1P);
 const camPos = new THREE.Vector3(0, 40, 70), camLook = new THREE.Vector3();
 
 function say(html, t = 1.6) { const m = $('msg'); m.innerHTML = html; m.classList.add('on'); S.msgT = t; }
@@ -274,7 +284,7 @@ function resetPositions(conceded) {
   const m = players.filter(p => p.team === conceded && p.role === 'mid');
   m[0].pos.set(-dir * 6, 0, -6); m[1].pos.set(-dir * 6, 0, 6);
   ball.pos.set(0, R, 0); ball.vel.set(0, 0, 0); ball.owner = null; ball.lastKicker = null;
-  ctrl = null;
+  ctrl = ctrl2 = null;
 }
 
 function startMatch(diff) {
@@ -353,29 +363,30 @@ function nearestOpp(p) {
   return { o: best, d: bd };
 }
 
-function updateHuman(p, dt) {
-  const L = keys.has('KeyA') || keys.has('ArrowLeft'), Rr = keys.has('KeyD') || keys.has('ArrowRight');
-  const U = keys.has('KeyW') || keys.has('ArrowUp'), Dn = keys.has('KeyS') || keys.has('ArrowDown');
+function updateHuman(p, dt, team) {
+  const sc = scheme(team), any = a => a.some(c => keys.has(c));
+  const L = any(sc.L), Rr = any(sc.R), U = any(sc.U), Dn = any(sc.D);
   let ix = (Rr ? 1 : 0) - (L ? 1 : 0), iz = (Dn ? 1 : 0) - (U ? 1 : 0);
   const l = Math.hypot(ix, iz);
-  const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const sprint = any(sc.sp);
   const sp = sprint ? 10 : 7.4;
   if (p.slideT > 0) { /* committed */ }
   else if (l > 0) { ix /= l; iz /= l; steer(p, ix * sp, iz * sp, dt, 44); p.face.x += (ix - p.face.x) * Math.min(1, dt * 14); p.face.z += (iz - p.face.z) * Math.min(1, dt * 14); p.face.normalize(); }
   else steer(p, 0, 0, dt, 40);
   p.input = l > 0; p.sprint = sprint;
-  if (charging) charge = Math.min(1, charge + dt / 0.9);
+  if (CH[team].on) CH[team].v = Math.min(1, CH[team].v + dt / 0.9);
 }
 
-function humanShoot() {
-  const p = ctrl; if (!p) return;
+function humanShoot(team) {
+  const p = team ? ctrl2 : ctrl; if (!p) return;
   const near = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z) < 2.4;
   if (!(ball.owner === p || (!ball.owner && near))) return;
-  const dir = TEAMS[0].dir, gk = keeperOf(1);
+  const dir = TEAMS[team].dir, gk = keeperOf(1 - team);
   const tg = new THREE.Vector3(dir * FW - p.pos.x, 0, 0); // toward goal centre
   let aim;
   const tgN = new THREE.Vector3(tg.x, 0, (gk.pos.z > 0 ? -3.8 : 3.8) - p.pos.z).normalize();
   if (p.input && p.face.dot(tgN) < 0.82) aim = p.face.clone(); else aim = tgN;
+  const charge = CH[team].v;
   kick(p, aim.x, aim.z, 14 + 24 * charge, 0.8 + 9 * charge * charge);
 }
 
@@ -384,7 +395,7 @@ function chaserFor(team) {
   let best = null, bd = 1e9;
   const px = ball.pos.x + ball.vel.x * 0.3, pz = ball.pos.z + ball.vel.z * 0.3;
   for (const p of players) {
-    if (p.team !== team || p.role === 'gk' || p === ctrl) continue;
+    if (p.team !== team || p.role === 'gk' || isCtrl(p)) continue;
     const d = Math.hypot(p.pos.x - px, p.pos.z - pz) + (p.role === 'def' ? 3 : 0);
     if (d < bd) { bd = d; best = p; }
   }
@@ -458,7 +469,7 @@ function updateBall(dt) {
   if (ball.owner) {
     const o = ball.owner;
     const k = 1 - Math.exp(-22 * dt);
-    const reach = o.role === 'gk' ? 0.3 : (o === ctrl && o.sprint ? 1.25 : 0.95);
+    const reach = o.role === 'gk' ? 0.3 : (isCtrl(o) && o.sprint ? 1.25 : 0.95);
     ball.pos.x += (o.pos.x + o.face.x * reach - ball.pos.x) * k;
     ball.pos.z += (o.pos.z + o.face.z * reach - ball.pos.z) * k;
     ball.pos.y = o.role === 'gk' ? 1.5 : R;
@@ -469,7 +480,7 @@ function updateBall(dt) {
       const d = Math.hypot(p.pos.x - ball.pos.x, p.pos.z - ball.pos.z);
       const rr = 1.5 + (p.slideT > 0 ? 1.1 : 0);
       if (d < rr) {
-        const rate = p.slideT > 0 ? 22 : (p === ctrl ? 4 : D.steal);
+        const rate = p.slideT > 0 ? 22 : (isCtrl(p) ? 4 : D.steal);
         if (Math.random() < rate * dt) {
           o.cd = 0.7; o.vel.multiplyScalar(0.3); ball.owner = p; p.cd = 0; sfx.tackle(); break;
         }
@@ -538,17 +549,20 @@ function updatePlayers(dt) {
   const play = S.mode === 'play';
   // controlled player selection
   if (play) {
-    if (ball.owner && ball.owner.team === 0 && ball.owner.role !== 'gk') ctrl = ball.owner;
-    else {
+    const pick = (team, cur) => {
+      if (ball.owner && ball.owner.team === team && ball.owner.role !== 'gk') return ball.owner;
       let best = null, bd = 1e9;
       const px = ball.pos.x + ball.vel.x * 0.25, pz = ball.pos.z + ball.vel.z * 0.25;
-      for (const p of players) if (p.team === 0 && p.role !== 'gk') {
-        const d = Math.hypot(p.pos.x - px, p.pos.z - pz) - (p === ctrl ? 3 : 0);
+      for (const p of players) if (p.team === team && p.role !== 'gk') {
+        const d = Math.hypot(p.pos.x - px, p.pos.z - pz) - (p === cur ? 3 : 0);
         if (d < bd) { bd = d; best = p; }
       }
-      ctrl = best;
-    }
+      return best;
+    };
+    ctrl = pick(0, ctrl);
+    ctrl2 = S.two ? pick(1, ctrl2) : null;
     if (ctrl) ctrl.isHuman = true;
+    if (ctrl2) ctrl2.isHuman = true;
   }
   const chasers = [chaserFor(0), chaserFor(1)];
   for (const p of players) {
@@ -557,7 +571,8 @@ function updatePlayers(dt) {
     if (p.slideT > 0) { p.slideT -= dt; if (p.slideT <= 0) p.cd = Math.max(p.cd, 0.2); }
     if (p.slideCd > 0) p.slideCd -= dt;
     if (play) {
-      if (p === ctrl) updateHuman(p, dt);
+      if (p === ctrl) updateHuman(p, dt, 0);
+      else if (p === ctrl2) updateHuman(p, dt, 1);
       else updateAI(p, dt, chasers[p.team]);
     } else if (S.mode === 'goal') {
       steer(p, 0, 0, dt, 10);
@@ -567,7 +582,7 @@ function updatePlayers(dt) {
     // keepers stay in the area-ish
     if (p.role === 'gk' && !ball.owner) { const dir = TEAMS[p.team].dir; const gl = -dir * FW; if ((p.pos.x - gl) * dir > 12) p.pos.x = gl + dir * 12; p.pos.z = clamp(p.pos.z, -12, 12); }
     const spd = Math.hypot(p.vel.x, p.vel.z);
-    if (spd > 0.6 && p.slideT <= 0 && p !== ctrl) { p.face.x += (p.vel.x / spd - p.face.x) * Math.min(1, dt * 10); p.face.z += (p.vel.z / spd - p.face.z) * Math.min(1, dt * 10); p.face.normalize(); }
+    if (spd > 0.6 && p.slideT <= 0 && !isCtrl(p)) { p.face.x += (p.vel.x / spd - p.face.x) * Math.min(1, dt * 10); p.face.z += (p.vel.z / spd - p.face.z) * Math.min(1, dt * 10); p.face.normalize(); }
     p.phase += spd * dt * 1.5;
   }
   // separation
@@ -600,6 +615,8 @@ function animatePlayers(dt) {
   }
   if (ctrl && S.mode !== 'goal') { marker.visible = true; marker.position.set(ctrl.pos.x, 0, ctrl.pos.z); arrow.position.y = 3.3 + Math.sin(t * 6) * 0.15; ring.rotation.z += dt * 2; }
   else marker.visible = false;
+  if (ctrl2 && S.mode !== 'goal') { marker2.visible = true; marker2.position.set(ctrl2.pos.x, 0, ctrl2.pos.z); arrow2.position.y = 3.3 + Math.sin(t * 6 + 1) * 0.15; ring2.rotation.z += dt * 2; }
+  else marker2.visible = false;
 }
 
 // ---------- camera ----------
@@ -641,42 +658,63 @@ function drawRadar() {
   rg.strokeRect(X(-FW), Z(-FH), 2 * FW * sx, 2 * FH * sz);
   rg.beginPath(); rg.moveTo(X(0), Z(-FH)); rg.lineTo(X(0), Z(FH)); rg.stroke();
   for (const p of players) {
-    rg.fillStyle = p.team ? '#ff5252' : '#4d8dff'; rg.beginPath(); rg.arc(X(p.pos.x), Z(p.pos.z), p === ctrl ? 8 : 6, 0, 7); rg.fill();
-    if (p === ctrl) { rg.strokeStyle = '#ffd84a'; rg.lineWidth = 3; rg.stroke(); }
+    rg.fillStyle = p.team ? '#ff5252' : '#4d8dff'; rg.beginPath(); rg.arc(X(p.pos.x), Z(p.pos.z), isCtrl(p) ? 8 : 6, 0, 7); rg.fill();
+    if (isCtrl(p)) { rg.strokeStyle = '#ffd84a'; rg.lineWidth = 3; rg.stroke(); }
   }
   rg.fillStyle = '#fff'; rg.beginPath(); rg.arc(X(ball.pos.x), Z(ball.pos.z), 5, 0, 7); rg.fill();
 }
 
 // ---------- input ----------
 window.addEventListener('keydown', e => {
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code); audio();
   if (e.code === 'KeyP' && (S.mode === 'play' || S.paused)) { S.paused = !S.paused; if (S.paused) say('PAUSED', 9999); else $('msg').classList.remove('on'); }
   if (S.mode === 'menu' && (e.code === 'Enter')) $('start').click();
   if (S.mode === 'over' && e.code === 'Enter') $('again').click();
-  if (S.mode !== 'play' || S.paused || !ctrl) return;
-  if (e.code === 'Space') {
-    const near = Math.hypot(ball.pos.x - ctrl.pos.x, ball.pos.z - ctrl.pos.z) < 2.4;
-    if (ball.owner === ctrl || (!ball.owner && near)) { charging = true; charge = 0; $('bar').style.opacity = 1; }
-    else if (ctrl.slideCd <= 0) {
-      ctrl.slideT = 0.45; ctrl.slideCd = 1.1;
-      ctrl.vel.set(ctrl.face.x * 13, 0, ctrl.face.z * 13); sfx.tackle();
+  if (S.mode !== 'play' || S.paused) return;
+  for (const team of [0, 1]) {
+    if (team === 1 && !S.two) continue;
+    const c = team ? ctrl2 : ctrl; if (!c) continue;
+    const sc = scheme(team);
+    if (e.code === sc.act) {
+      const near = Math.hypot(ball.pos.x - c.pos.x, ball.pos.z - c.pos.z) < 2.4;
+      if (ball.owner === c || (!ball.owner && near)) { CH[team].on = true; CH[team].v = 0; $(team ? 'bar2' : 'bar').style.opacity = 1; }
+      else if (c.slideCd <= 0) {
+        c.slideT = 0.45; c.slideCd = 1.1;
+        c.vel.set(c.face.x * 13, 0, c.face.z * 13); sfx.tackle();
+      }
     }
-  }
-  if (e.code === 'KeyF' && (ball.owner === ctrl || (!ball.owner && Math.hypot(ball.pos.x - ctrl.pos.x, ball.pos.z - ctrl.pos.z) < 2.4))) {
-    const pref = ctrl.input ? ctrl.face.clone() : null; doPass(ctrl, pref);
+    if (e.code === sc.pass && (ball.owner === c || (!ball.owner && Math.hypot(ball.pos.x - c.pos.x, ball.pos.z - c.pos.z) < 2.4))) {
+      const pref = c.input ? c.face.clone() : null; doPass(c, pref);
+    }
   }
 });
 window.addEventListener('keyup', e => {
   keys.delete(e.code);
-  if (e.code === 'Space' && charging) { charging = false; $('bar').style.opacity = 0; if (S.mode === 'play' && !S.paused) humanShoot(); charge = 0; }
+  for (const team of [0, 1]) if (e.code === scheme(team).act && CH[team].on) {
+    CH[team].on = false; $(team ? 'bar2' : 'bar').style.opacity = 0;
+    if (S.mode === 'play' && !S.paused && !(team === 1 && !S.two)) humanShoot(team);
+    CH[team].v = 0;
+  }
 });
-window.addEventListener('blur', () => { keys.clear(); charging = false; $('bar').style.opacity = 0; });
+function clearBars() { CH[0].on = CH[1].on = false; $('bar').style.opacity = 0; $('bar2').style.opacity = 0; }
+window.addEventListener('blur', () => { keys.clear(); clearBars(); });
 let diffSel = 2;
 document.querySelectorAll('#diffs button').forEach(b => b.addEventListener('click', () => {
   diffSel = +b.dataset.d; document.querySelectorAll('#diffs button').forEach(x => x.classList.toggle('sel', x === b));
 }));
+let modeSel = 1;
+const HELP1 = $('help').innerHTML;
+function applyMode() {
+  S.two = modeSel === 2;
+  document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('sel', +x.dataset.m === modeSel));
+  $('keys1').style.display = S.two ? 'none' : 'inline-block'; $('keys2').style.display = S.two ? 'inline-block' : 'none';
+  $('diffs').style.opacity = S.two ? 0.5 : 1;
+  $('help').innerHTML = S.two ? '<b style="color:#4d8dff">BLUE</b> <kbd>WASD</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> <kbd>F</kbd> &nbsp;·&nbsp; <b style="color:#ff5252">RED</b> <kbd>Arrows</kbd> <kbd>R-Shift</kbd> <kbd>Enter</kbd> <kbd>/</kbd> &nbsp;·&nbsp; <kbd>P</kbd> pause' : HELP1;
+}
+document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => { modeSel = +b.dataset.m; applyMode(); }));
+applyMode();
 $('start').addEventListener('click', () => startMatch(diffSel));
 $('again').addEventListener('click', () => startMatch(diffSel));
 
@@ -696,7 +734,8 @@ function frame(now) {
     if (S.countdown <= 0) { S.mode = 'play'; say('GO!', 0.8); sfx.whistle(); }
   } else if (S.mode === 'play') {
     S.timer -= dt; updateScoreHud();
-    if (charging && ctrl) $('bar').firstElementChild.style.width = (charge * 100) + '%';
+    if (CH[0].on && ctrl) $('bar').firstElementChild.style.width = (CH[0].v * 100) + '%';
+    if (CH[1].on && ctrl2) $('bar2').firstElementChild.style.width = (CH[1].v * 100) + '%';
     if (S.timer <= 0) endMatch();
   } else if (S.mode === 'goal') {
     S.goalT -= dt;
@@ -714,9 +753,9 @@ function frame(now) {
 }
 
 function endMatch() {
-  S.mode = 'over'; charging = false; $('bar').style.opacity = 0; sfx.whistle();
+  S.mode = 'over'; clearBars(); sfx.whistle();
   $('final').textContent = `${S.score[0]} – ${S.score[1]}`;
-  $('verdict').textContent = S.score[0] > S.score[1] ? '🏆 You win!' : S.score[0] < S.score[1] ? 'Red wins — rematch?' : 'A draw';
+  $('verdict').textContent = S.score[0] > S.score[1] ? (S.two ? '🏆 Blue wins!' : '🏆 You win!') : S.score[0] < S.score[1] ? (S.two ? '🏆 Red wins!' : 'Red wins — rematch?') : 'A draw';
   $('msg').classList.remove('on');
   setTimeout(() => { if (S.mode === 'over') $('end').style.display = 'flex'; }, 900);
 }
@@ -724,6 +763,6 @@ function endMatch() {
 // initial layout for menu backdrop
 resetPositions(0);
 camPos.set(0, 40, 85);
-window.__game = { S, players, ball, startMatch, keys, get ctrl() { return ctrl; } };
+window.__game = { get ctrl2() { return ctrl2; }, S, players, ball, startMatch, keys, get ctrl() { return ctrl; } };
 requestAnimationFrame(frame);
 })();

@@ -41,6 +41,7 @@
 <div id="score"><div class="t0">BLUE</div><div class="n" id="s0">0</div><div class="clock" id="clock">3:00</div><div class="n" id="s1">0</div><div class="t1">RED</div></div>
 <div id="msg"></div>
 <div id="bar"><i></i></div>
+<div id="bar2" style="position:fixed;bottom:56px;left:50%;transform:translateX(-50%);width:240px;height:12px;border-radius:8px;background:rgba(0,0,0,.5);overflow:hidden;opacity:0;transition:opacity .15s"><i style="display:block;height:100%;width:0;background:linear-gradient(90deg,#ff9a9a,#ff5252)"></i></div>
 <canvas id="radar" width="360" height="224"></canvas>
 <div id="help"><kbd>WASD</kbd>/arrows move &nbsp; <kbd>Shift</kbd> sprint &nbsp; hold <kbd>Space</kbd> + release to shoot &nbsp; <kbd>F</kbd> pass &nbsp; <kbd>Space</kbd> without ball = slide tackle &nbsp; <kbd>P</kbd> pause</div>
 
@@ -50,12 +51,18 @@
   <div class="row" id="diffs">
     <button data-d="1">Rookie</button><button data-d="2" class="sel">Pro</button><button data-d="3">Legend</button>
   </div>
+  <div class="row" id="modes"><button data-m="1" class="sel">1 Player vs CPU</button><button data-m="2">2 Players (same keyboard)</button></div>
   <button class="go" id="start">KICK OFF</button>
-  <div class="keys">
+  <div class="keys" id="keys1">
     <kbd>WASD</kbd> / <kbd>Arrows</kbd> — run (nearest player is auto-selected)<br>
     <kbd>Shift</kbd> — sprint &nbsp; <kbd>F</kbd> — pass<br>
     Hold <kbd>Space</kbd>, release — shoot (longer hold = harder)<br>
     <kbd>Space</kbd> without the ball — slide tackle &nbsp; <kbd>P</kbd> — pause
+  </div>
+  <div class="keys" id="keys2" style="display:none">
+    <b style="color:#4d8dff">BLUE</b> (attacks →): <kbd>WASD</kbd> run · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> shoot / tackle · <kbd>F</kbd> pass<br>
+    <b style="color:#ff5252">RED</b> (attacks ←): <kbd>Arrows</kbd> run · <kbd>R-Shift</kbd> sprint · <kbd>Enter</kbd> shoot / tackle · <kbd>/</kbd> pass<br>
+    Hold shoot, release = harder shot · <kbd>P</kbd> pause
   </div>
 </div></div>
 <div class="overlay" id="end" style="display:none"><div class="card">
