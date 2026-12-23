@@ -13,6 +13,13 @@ const CARS = [
   { name: 'TUNER', tag: 'Fast, sharp, nervous', color: 0x2e7bff, power: 28, grip: 6.2, top: 43, turn: 1.12, stats: [4, 5, 3], spoiler: true },
   { name: 'MUSCLE', tag: 'Big power, big angles', color: 0x1b1b1f, stripe: 0xff8a1f, power: 33, grip: 5.0, top: 47, turn: 0.95, stats: [5, 3, 2], spoiler: false },
 ];
+CARS.push(
+  { name: 'HATCH', tag: 'Light and playful, slides on a whim', color: 0x39b36b, power: 22, grip: 6.4, top: 36, turn: 1.15, stats: [2, 3, 5], len: 3.9, wid: 1.85, cabH: 0.62, cabLen: 2.3 },
+  { name: 'RALLY', tag: 'Planted, then snaps sideways', color: 0xf2f2f6, stripe: 0x1f4fd8, power: 29, grip: 6.8, top: 42, turn: 1.1, stats: [4, 4, 4], spoiler: true, wid: 2.0 },
+  { name: 'SUPERCAR', tag: 'Low, wide and savagely fast', color: 0xf4c20d, power: 38, grip: 5.8, top: 54, turn: 1.0, stats: [5, 5, 2], len: 4.7, wid: 2.15, cabH: 0.38, cabLen: 1.7, spoiler: true },
+  { name: 'DRIFT KING', tag: 'Built to hang the tail out', color: 0xe0489e, stripe: 0x6a2cff, power: 31, grip: 4.4, top: 44, turn: 1.2, stats: [4, 4, 5], spoiler: true },
+  { name: 'PICKUP', tag: 'Heavy, torquey, big sideways fun', color: 0x2f6b3a, power: 30, grip: 5.2, top: 36, turn: 0.9, stats: [2, 5, 3], len: 5.0, wid: 2.1, cabH: 0.7, cabLen: 1.6, truck: true },
+);
 let carSel = 0;
 const carsEl = $('cars');
 CARS.forEach((c, i) => {
@@ -167,20 +174,23 @@ function buildCar() {
   const dark = new THREE.MeshLambertMaterial({ color: 0x15151a });
   carBody = new THREE.Group(); carGroup.add(carBody);
   const add = (geo, mat, x, y, z, parent = carBody) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
-  add(new THREE.BoxGeometry(2.0, 0.6, 4.5), paint, 0, 0.62, 0);
-  add(new THREE.BoxGeometry(1.8, 0.5, 2.1), glass, 0, 1.12, -0.25);
-  add(new THREE.BoxGeometry(1.7, 0.08, 1.9), paint, 0, 1.4, -0.25);
-  add(new THREE.BoxGeometry(1.95, 0.25, 1.1), paint, 0, 0.98, 1.45).rotation.x = 0.1;
-  add(new THREE.BoxGeometry(2.05, 0.3, 0.25), dark, 0, 0.42, 2.2);
-  add(new THREE.BoxGeometry(2.05, 0.3, 0.25), dark, 0, 0.42, -2.2);
-  if (C.stripe) add(new THREE.BoxGeometry(0.5, 0.02, 4.52), new THREE.MeshBasicMaterial({ color: C.stripe }), 0, 0.935, 0);
-  if (C.spoiler) { add(new THREE.BoxGeometry(2.0, 0.08, 0.5), dark, 0, 1.45, -2.05); for (const x of [-0.7, 0.7]) add(new THREE.BoxGeometry(0.08, 0.4, 0.3), dark, x, 1.25, -2.05); }
+  const L = C.len || 4.5, W = C.wid || 2.0, cabH = C.cabH || 0.5, cabLen = C.cabLen || 2.1, hl2 = L / 2, k = L / 4.5;
+  const cabY = 0.87 + cabH / 2, cabZ = C.truck ? 0.5 : -0.25 * k;
+  add(new THREE.BoxGeometry(W, 0.6, L), paint, 0, 0.62, 0);
+  add(new THREE.BoxGeometry(W - 0.2, cabH, cabLen), glass, 0, cabY, cabZ);
+  add(new THREE.BoxGeometry(W - 0.3, 0.08, cabLen - 0.2), paint, 0, cabY + cabH / 2 + 0.04, cabZ);
+  add(new THREE.BoxGeometry(W - 0.05, 0.25, 1.1 * k), paint, 0, 0.98, hl2 - 0.8 * k).rotation.x = 0.1;
+  if (C.truck) { add(new THREE.BoxGeometry(W - 0.1, 0.5, 2.0), dark, 0, 1.0, -1.3); add(new THREE.BoxGeometry(W - 0.4, 0.2, 1.8), paint, 0, 1.15, -1.3); }
+  add(new THREE.BoxGeometry(W + 0.05, 0.3, 0.25), dark, 0, 0.42, hl2 - 0.05);
+  add(new THREE.BoxGeometry(W + 0.05, 0.3, 0.25), dark, 0, 0.42, -hl2 + 0.05);
+  if (C.stripe) for (const x of [-0.3, 0.3]) add(new THREE.BoxGeometry(0.22, 0.02, L + 0.02), new THREE.MeshBasicMaterial({ color: C.stripe }), x, 0.935, 0);
+  if (C.spoiler) { add(new THREE.BoxGeometry(W, 0.08, 0.5), dark, 0, 1.45, -hl2 + 0.2); for (const x of [-0.7, 0.7]) add(new THREE.BoxGeometry(0.08, 0.4, 0.3), dark, x, 1.25, -hl2 + 0.2); }
   const hl = new THREE.MeshBasicMaterial({ color: 0xfff2cc }); tailMats = [new THREE.MeshBasicMaterial({ color: 0x802020 })];
-  for (const x of [-0.7, 0.7]) { add(new THREE.BoxGeometry(0.5, 0.18, 0.08), hl, x, 0.72, 2.27); add(new THREE.BoxGeometry(0.5, 0.18, 0.08), tailMats[0], x, 0.72, -2.27); }
+  for (const x of [-0.7, 0.7]) { add(new THREE.BoxGeometry(0.5, 0.18, 0.08), hl, x * W / 2, 0.72, hl2 + 0.02); add(new THREE.BoxGeometry(0.5, 0.18, 0.08), tailMats[0], x * W / 2, 0.72, -hl2 - 0.02); }
   frontWheels = []; allWheels = [];
   const wg = new THREE.CylinderGeometry(0.4, 0.4, 0.32, 16).rotateZ(Math.PI / 2), wm = new THREE.MeshLambertMaterial({ color: 0x111114 }), rim = new THREE.MeshStandardMaterial({ color: 0xc9ccd4, metalness: 0.9, roughness: 0.3 });
-  for (const sx of [-1, 1]) for (const sz of [1.45, -1.4]) {
-    const piv = new THREE.Group(); piv.position.set(sx * 1.05, 0.4, sz); carBody.add(piv);
+  for (const sx of [-1, 1]) for (const sz of [hl2 - 0.8, -hl2 + 0.85]) {
+    const piv = new THREE.Group(); piv.position.set(sx * (W / 2 + 0.05), 0.4, sz); carBody.add(piv);
     const w = new THREE.Mesh(wg, wm); piv.add(w);
     const r = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.34, 8).rotateZ(Math.PI / 2), rim); w.add(r);
     allWheels.push(w); if (sz > 0) frontWheels.push(piv);
