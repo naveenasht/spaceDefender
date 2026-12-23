@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Drift World</title>
+<meta name="claude:search" content="Drift World is a playable 3D drift car game. Throw a car sideways around a big night-time asphalt plaza with a city skyline, chain drifts for combo multipliers, hit glowing drift zones for double points, collect nitro by drifting, knock over cones, and choose between three cars (Street, Tuner, Muscle). Keyboard, gamepad and touch controls.">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0a0d18;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;user-select:none;touch-action:none}
+  #game{position:fixed;inset:0}#game canvas{display:block;width:100%;height:100%}
+  .hud{position:fixed;pointer-events:none;text-shadow:0 2px 8px #000a;display:none}
+  #spd{left:18px;bottom:18px;font-size:54px;font-weight:900;font-style:italic}
+  #spd small{font-size:18px;opacity:.8;margin-left:4px}
+  #rpm{width:220px;height:8px;background:#0008;border-radius:4px;overflow:hidden;margin-top:4px}
+  #rpm i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4cd964,#ffd84a,#ff3b30)}
+  #nit{width:220px;height:8px;background:#0008;border-radius:4px;overflow:hidden;margin-top:6px}
+  #nit i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2aa8ff,#9be8ff)}
+  #nitl{font-size:11px;letter-spacing:2px;opacity:.8;margin-top:4px}
+  #score{top:16px;left:50%;transform:translateX(-50%);text-align:center}
+  #pend{font-size:52px;font-weight:900;font-style:italic;color:#ffd84a;min-height:60px;opacity:0;transition:opacity .15s}
+  #pend.on{opacity:1}
+  #combo{font-size:20px;font-weight:800;color:#fff;margin-top:-6px;min-height:26px}
+  #tot{top:16px;right:18px;text-align:right;font-size:15px;line-height:1.6}
+  #tot b{font-size:26px}
+  #msg{top:34%;left:0;right:0;text-align:center;font-size:44px;font-weight:900;font-style:italic;opacity:0;transition:opacity .25s}
+  #msg.on{opacity:1}
+  #zone{top:128px;left:50%;transform:translateX(-50%);font-weight:900;font-size:18px;letter-spacing:3px;color:#ffd84a;opacity:0}
+  #zone.on{opacity:1}
+  .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(8,12,26,.5),rgba(8,12,26,.92));z-index:5}
+  .card{text-align:center;max-width:760px;padding:24px 28px}
+  h1{font-size:68px;margin:0;font-style:italic;font-weight:900;letter-spacing:2px;background:linear-gradient(180deg,#fff,#ff9a3c);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{opacity:.8;margin:6px 0 18px}
+  .cars{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  .car{width:200px;background:#1a2338;border:2px solid transparent;border-radius:12px;padding:12px;cursor:pointer;text-align:left}
+  .car.sel{border-color:#ffd84a;background:#24304d}
+  .car b{display:block;font-size:18px}
+  .car small{opacity:.75}
+  .sw{height:10px;border-radius:5px;margin:8px 0}
+  .st{display:flex;align-items:center;gap:6px;font-size:11px;margin-top:3px}
+  .st span{width:54px;opacity:.8}.st i{display:block;height:6px;background:#ffd84a;border-radius:3px}
+  button.go{font:inherit;font-weight:800;font-size:22px;color:#fff;background:#e8542a;border:0;border-radius:10px;padding:14px 48px;margin-top:18px;cursor:pointer}
+  button.go:hover{background:#ff6a3c}
+  .keys{margin-top:16px;font-size:13px;opacity:.85;line-height:1.8}
+  kbd{background:#243656;border-radius:5px;padding:1px 7px;font-family:inherit;font-weight:700;border-bottom:2px solid #0b1424}
+  #touch{position:fixed;inset:auto 0 0 0;height:150px;display:none;z-index:4}
+  body.touch #touch{display:block}
+  .tb{position:absolute;bottom:18px;width:84px;height:84px;border-radius:50%;background:#ffffff22;border:2px solid #ffffff55;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;touch-action:none}
+  .tb.on{background:#ffffff55}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div class="hud" id="spd"><span id="sv">0</span><small>km/h</small><div id="rpm"><i></i></div><div id="nit"><i></i></div><div id="nitl">NITRO</div></div>
+<div class="hud" id="score"><div id="pend">0</div><div id="combo"></div></div>
+<div class="hud" id="tot">BANKED <b id="bank">0</b><br>BEST <b id="best">0</b></div>
+<div class="hud" id="msg"></div>
+<div class="hud" id="zone">DRIFT ZONE ×2</div>
+<div id="touch">
+  <div class="tb" id="tL" style="left:14px">◀</div><div class="tb" id="tR" style="left:108px">▶</div>
+  <div class="tb" id="tG" style="right:14px">GAS</div><div class="tb" id="tB" style="right:108px">BRAKE</div>
+  <div class="tb" id="tH" style="right:14px;bottom:112px;width:70px;height:70px">DRIFT</div>
+  <div class="tb" id="tN" style="right:94px;bottom:112px;width:70px;height:70px">N₂O</div>
+</div>
+<div class="overlay" id="menu"><div class="card">
+  <h1>DRIFT WORLD</h1>
+  <div class="sub">Pick a car · chain drifts · hit the gold zones · don't hit the walls</div>
+  <div class="cars" id="cars"></div>
+  <button class="go" id="start">START DRIFTING</button>
+  <div class="keys">
+    <kbd>W</kbd>/<kbd>↑</kbd> gas &nbsp; <kbd>S</kbd>/<kbd>↓</kbd> brake/reverse &nbsp; <kbd>A D</kbd>/<kbd>← →</kbd> steer &nbsp; <kbd>Space</kbd> handbrake &nbsp; <kbd>Shift</kbd> nitro<br>
+    <kbd>R</kbd> reset car &nbsp; <kbd>C</kbd> camera &nbsp; <kbd>M</kbd> mute &nbsp; · Controller: stick steer · RT gas · LT brake · A handbrake · B nitro<br>
+    Slide sideways to build points. Crash and you lose the drift you were holding.
+  </div>
+</div></div>
+<script type="module" src="./drift.js"></script>
+</body>
+</html>
