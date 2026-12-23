@@ -836,9 +836,12 @@ window.addEventListener('keyup', e => {
 // Left stick / D-pad move · RT sprint · LT jockey
 // With ball: A short pass · X through ball · Y lofted pass / cross · B shoot (hold to charge)
 // Without ball: A switch player · X standing tackle · B slide tackle · LB switch player
+const touchIn = { on: false, x: 0, y: 0, sprint: false };
 const padPrev = {};
 function pollPads() {
   padIn[0].on = padIn[1].on = false;
+  if (touchIn.on) padIn[0] = { on: true, x: touchIn.x, y: touchIn.y, sprint: touchIn.sprint, jock: false };
+  if (touchUi) touchUi.style.display = (S.mode === 'menu' || S.mode === 'over') ? 'none' : 'block';
   const gps = (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter(g => g && g.connected);
   gps.slice(0, 2).forEach((g, i) => {
     const team = (!S.two || i === 0) ? 0 : 1;
@@ -866,6 +869,59 @@ function pollPads() {
     }
   });
 }
+// ---------- touch controls (phones / tablets) ----------
+let touchUi = null;
+function tbtn(k, down) {
+  if (S.mode !== 'play' || S.paused) return;
+  const c = ctrlOf(0); if (!c) return;
+  const hb = hasBall(c);
+  if (k === 'shoot') { down ? actShootDown(0) : actShootUp(0); return; }
+  if (!down) return;
+  if (k === 'pass') hb ? actPass(0, 'short') : actSwitch(0);
+  else if (k === 'thru') hb ? actPass(0, 'thru') : actStand(0);
+  else if (k === 'lob') hb ? actPass(0, 'lob') : actSwitch(0);
+  else if (k === 'switch') actSwitch(0);
+}
+function buildTouch() {
+  const st = document.createElement('style');
+  st.textContent = `#tui{position:fixed;inset:0;pointer-events:none;z-index:6;display:none;touch-action:none;user-select:none;-webkit-user-select:none}
+  #tui .tb{position:absolute;pointer-events:auto;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font:800 13px system-ui;text-align:center;line-height:1.1;background:#ffffff26;border:2px solid #ffffff66;touch-action:none}
+  #tui .tb.on{background:#ffffff66}
+  #tstick{position:absolute;left:0;bottom:0;width:46%;height:60%;pointer-events:auto;touch-action:none}
+  #tbase,#tknob{position:absolute;border-radius:50%;pointer-events:none;display:none}
+  #tbase{width:110px;height:110px;background:#ffffff1c;border:2px solid #ffffff55}
+  #tknob{width:50px;height:50px;background:#ffffff77}`;
+  document.head.appendChild(st);
+  const ui = document.createElement('div'); ui.id = 'tui';
+  ui.innerHTML = '<div id="tstick"></div><div id="tbase"></div><div id="tknob"></div>';
+  const mk = (id, label, k, css, hold) => { const b = document.createElement('div'); b.className = 'tb'; b.innerHTML = label; b.style.cssText = css; ui.appendChild(b);
+    const dn = e => { e.preventDefault(); b.classList.add('on'); audio(); tbtn(k, true); };
+    const up = e => { e.preventDefault(); b.classList.remove('on'); tbtn(k, false); };
+    if (hold) { b.addEventListener('pointerdown', dn); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up); }
+    else b.addEventListener('pointerdown', dn); return b; };
+  mk('shoot', 'SHOOT<br>/ SLIDE', 'shoot', 'right:16px;bottom:18px;width:88px;height:88px;background:#e8542a99', true);
+  mk('pass', 'PASS', 'pass', 'right:116px;bottom:18px;width:66px;height:66px;background:#2aa84a88');
+  mk('thru', 'THRU', 'thru', 'right:106px;bottom:96px;width:58px;height:58px');
+  mk('lob', 'LOB', 'lob', 'right:34px;bottom:118px;width:58px;height:58px');
+  mk('sw', 'SWITCH', 'switch', 'right:190px;bottom:24px;width:52px;height:52px;font-size:10px');
+  const sp = mk('sprint', 'RUN', 'sprint', 'right:20px;bottom:200px;width:60px;height:60px;background:#ffd84a55', true);
+  sp.addEventListener('pointerdown', () => { touchIn.sprint = true; }); const spOff = () => { touchIn.sprint = false; };
+  sp.addEventListener('pointerup', spOff); sp.addEventListener('pointercancel', spOff); sp.addEventListener('pointerleave', spOff);
+  const pa = document.createElement('div'); pa.className = 'tb'; pa.textContent = 'II'; pa.style.cssText = 'left:10px;top:10px;width:38px;height:38px;font-size:14px;opacity:.8'; pa.addEventListener('pointerdown', e => { e.preventDefault(); togglePause(); }); ui.appendChild(pa);
+  document.body.appendChild(ui); touchUi = ui;
+  // movement stick (floating)
+  const zone = ui.querySelector('#tstick'), base = ui.querySelector('#tbase'), knob = ui.querySelector('#tknob');
+  let id = null, ox = 0, oy = 0; const R = 50;
+  const set = (x, y) => { let dx = x - ox, dy = y - oy; const l = Math.hypot(dx, dy); if (l > R) { dx *= R / l; dy *= R / l; } touchIn.x = dx / R; touchIn.y = dy / R; knob.style.left = ox + dx - 25 + 'px'; knob.style.top = oy + dy - 25 + 'px'; };
+  zone.addEventListener('pointerdown', e => { e.preventDefault(); audio(); id = e.pointerId; zone.setPointerCapture(id); ox = e.clientX; oy = e.clientY; touchIn.on = true;
+    base.style.cssText = `display:block;left:${ox - 55}px;top:${oy - 55}px`; knob.style.display = 'block'; set(ox, oy); });
+  zone.addEventListener('pointermove', e => { if (e.pointerId === id) set(e.clientX, e.clientY); });
+  const end = e => { if (e.pointerId !== id) return; id = null; touchIn.on = false; touchIn.x = touchIn.y = 0; base.style.display = knob.style.display = 'none'; };
+  zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
+  const pn = $('padnote'); if (pn) pn.textContent = '📱 Touch controls appear on screen: left side = move, right side = buttons';
+  document.documentElement.style.touchAction = 'none';
+}
+if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) buildTouch();
 addEventListener('gamepadconnected', e => { const n = $('padnote'); if (n) n.textContent = '🎮 Controller connected: ' + e.gamepad.id.slice(0, 40); });
 function clearBars() { CH[0].on = CH[1].on = false; $('bar').style.opacity = 0; $('bar2').style.opacity = 0; }
 window.addEventListener('blur', () => { keys.clear(); clearBars(); });

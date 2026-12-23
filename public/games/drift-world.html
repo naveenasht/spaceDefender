@@ -42,6 +42,14 @@
   button.go:hover{background:#ff6a3c}
   .keys{margin-top:16px;font-size:13px;opacity:.85;line-height:1.8}
   kbd{background:#243656;border-radius:5px;padding:1px 7px;font-family:inherit;font-weight:700;border-bottom:2px solid #0b1424}
+  .overlay{overflow:auto;align-items:flex-start;-webkit-overflow-scrolling:touch}
+  .card{margin:auto}
+  @media (max-height:520px){
+    h1{font-size:38px}.sub{margin:2px 0 8px;font-size:13px}.card{padding:8px 14px}
+    .cars{gap:6px}.car{width:128px;padding:6px 8px}.car b{font-size:14px}.car small{font-size:10px;display:block;min-height:24px}.sw{height:6px;margin:4px 0}.st{font-size:9px}.st span{width:40px}.st i{height:4px}
+    button.go{font-size:18px;padding:10px 34px;margin-top:8px}.keys{display:none}
+    #spd{font-size:38px}#pend{font-size:36px}#tot{font-size:12px}#tot b{font-size:18px}#mm{width:110px;height:110px}
+  }
   #touch{position:fixed;inset:auto 0 0 0;height:150px;display:none;z-index:4}
   body.touch #touch{display:block}
   .tb{position:absolute;bottom:18px;width:84px;height:84px;border-radius:50%;background:#ffffff22;border:2px solid #ffffff55;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;touch-action:none}

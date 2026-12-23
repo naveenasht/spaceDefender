@@ -8,10 +8,21 @@
   html,body{margin:0;height:100%;background:#0b1320;color:#e8f1ff;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center}
   canvas{background:#dff3ff;border-radius:40px;box-shadow:0 10px 40px #000a;max-width:96vw;max-height:80vh;cursor:crosshair}
   p{margin:10px;font-size:14px;opacity:.8;text-align:center}
+  html,body{touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+  @media (pointer:coarse){ p{display:none} canvas{max-width:100vw;max-height:100vh;border-radius:14px} }
+  #tui{position:fixed;inset:0;pointer-events:none;display:none}
+  body.touch #tui{display:block}
+  #tstick{position:absolute;left:0;top:0;width:55%;height:100%;pointer-events:auto;touch-action:none}
+  #tbase,#tknob{position:absolute;border-radius:50%;pointer-events:none;display:none}
+  #tbase{width:110px;height:110px;background:#12345a22;border:2px solid #12345a66}
+  #tknob{width:50px;height:50px;background:#12345a77}
+  #tshoot{position:absolute;right:22px;bottom:26px;width:104px;height:104px;border-radius:50%;pointer-events:auto;touch-action:none;background:#e8542acc;border:3px solid #fff;color:#fff;font:800 15px system-ui;display:flex;align-items:center;justify-content:center;text-align:center}
+  #tshoot.on{background:#ff8a3c}
 </style>
 </head>
 <body>
 <canvas id="c" width="900" height="500"></canvas>
+<div id="tui"><div id="tstick"></div><div id="tbase"></div><div id="tknob"></div><div id="tshoot">SHOOT<br>hold = power</div></div>
 <p>Move: WASD / arrows &nbsp;·&nbsp; Aim: mouse &nbsp;·&nbsp; Shoot: click or Space (hold to charge) &nbsp;·&nbsp; Enter: start / restart</p>
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -29,6 +40,21 @@ cv.addEventListener('mousemove', e => { const r = cv.getBoundingClientRect(); mo
 cv.addEventListener('mousedown', () => { if (state !== 'play') start(); else charging = true; });
 addEventListener('mouseup', release);
 
+const tIn = { on: false, x: 0, y: 0 };
+const TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (TOUCH) {
+  document.body.classList.add('touch');
+  const zone = document.getElementById('tstick'), base = document.getElementById('tbase'), knob = document.getElementById('tknob'), sb = document.getElementById('tshoot');
+  let id = null, ox = 0, oy = 0; const R = 50;
+  const set = (x, y) => { let dx = x - ox, dy = y - oy; const l = Math.hypot(dx, dy); if (l > R) { dx *= R / l; dy *= R / l; } tIn.x = dx / R; tIn.y = dy / R; knob.style.left = ox + dx - 25 + 'px'; knob.style.top = oy + dy - 25 + 'px'; };
+  zone.addEventListener('pointerdown', e => { e.preventDefault(); if (state !== 'play') { start(); return; } id = e.pointerId; zone.setPointerCapture(id); ox = e.clientX; oy = e.clientY; tIn.on = true; base.style.cssText = `display:block;left:${ox - 55}px;top:${oy - 55}px`; knob.style.display = 'block'; set(ox, oy); });
+  zone.addEventListener('pointermove', e => { if (e.pointerId === id) set(e.clientX, e.clientY); });
+  const end = e => { if (e.pointerId !== id) return; id = null; tIn.on = false; tIn.x = tIn.y = 0; base.style.display = knob.style.display = 'none'; };
+  zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
+  sb.addEventListener('pointerdown', e => { e.preventDefault(); sb.classList.add('on'); if (state !== 'play') start(); else charging = true; });
+  const so = e => { sb.classList.remove('on'); release(); };
+  sb.addEventListener('pointerup', so); sb.addEventListener('pointercancel', so); sb.addEventListener('pointerleave', so);
+}
 let state = 'menu', score, period, clock, puck, me, foe, myG, foeG, msg = '', msgT = 0, pause = 0, shake = 0;
 
 function mkSkater(x, y, team) { return { x, y, vx: 0, vy: 0, r: 16, team, ax: 1, cool: 0 }; }
@@ -124,8 +150,11 @@ function update(dt) {
 
   const ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   const iy = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
-  const n = Math.hypot(ix, iy) || 1;
-  moveSkater(me, ix / n, iy / n, dt);
+  let jx = ix, jy = iy;
+  if (tIn.on && Math.hypot(tIn.x, tIn.y) > .15) { jx = tIn.x; jy = tIn.y; }
+  const n = Math.max(1, Math.hypot(jx, jy)) ;
+  if (TOUCH) { mouse.x = W - 30; mouse.y = H / 2 + Math.max(-1, Math.min(1, (puck.y - H / 2) / (H / 2))) * -GOAL_H * .15 + (tIn.on ? tIn.y * GOAL_H * .3 : 0); }
+  moveSkater(me, jx / n, jy / n, dt);
   updateAI(dt); updateGoalie(myG, dt); updateGoalie(foeG, dt);
   if (charging) charge = Math.min(1, charge + dt * 1.4);
 
@@ -217,7 +246,7 @@ function frame(now) {
     if (msgT > 0) { ctx.fillStyle = '#fb2'; ctx.textAlign = 'center'; ctx.font = 'bold 48px system-ui'; ctx.fillText(msg, W / 2, H / 2 - 80); }
     if (state === 'play' && pause > 0 && msgT <= 0) { ctx.fillStyle = '#123a'; ctx.textAlign = 'center'; ctx.font = 'bold 40px system-ui'; ctx.fillText('Face-off!', W / 2, H / 2 - 80); }
     if (state === 'over') overlay(score[0] > score[1] ? 'YOU WIN! 🏆' : 'YOU LOSE', `Final ${score[0]} – ${score[1]}  ·  Press Enter to play again`);
-  } else overlay('ICE HOCKEY', 'Click or press Enter to drop the puck');
+  } else overlay('ICE HOCKEY', 'Click, tap or press Enter to drop the puck');
   ctx.restore();
   requestAnimationFrame(frame);
 }
