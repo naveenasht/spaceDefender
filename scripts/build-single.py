@@ -17,10 +17,11 @@ games = {
  'ice-hockey': (d/'games/ice-hockey.html').read_text(),
  'rainbow-obby': (d/'games/rainbow-obby.html').read_text(),
  'drift-world': (d/'games/drift-world.html').read_text(),
+ 'neon-rush': (d/'games/neon-rush.html').read_text(),
 }
 hub = (d/'index.html').read_text()
 hub = hub.replace('href="./space-attacker/index.html"', 'href="#space-attacker"')
-for k in ('flight-simulator','drive-sim','car-racing','stunt-bike-race','striker-3d','ice-hockey','rainbow-obby','drift-world'):
+for k in ('flight-simulator','drive-sim','car-racing','stunt-bike-race','striker-3d','ice-hockey','rainbow-obby','drift-world','neon-rush'):
     hub = hub.replace(f'href="./games/{k}.html"', f'href="#{k}"')
 store = ''.join(f'<script type="text/plain" id="g-{k}">{base64.b64encode(v.encode()).decode()}</script>' for k, v in games.items())
 loader = '''
